@@ -212,7 +212,7 @@ const _TIER_CONFIG_DEFAULTS={
 };
 
 const App={
-  _version:'0.49.1',
+  _version:'0.49.2',
   _LICENSING_ENABLED:true, /* Kill switch: set false to bypass all tier gating — flip to true when ready to enforce */
   _tierConfig:null,_resolvedTier:'free',
   proj:newProj(),sel:[],slSel:[],_slSelManual:[],undoStack:[],redoStack:[],
@@ -7935,11 +7935,14 @@ const App={
   },
 };
 document.addEventListener('DOMContentLoaded',()=>App.init());
-/* ── Anonymous active-user count (v0.49.1) ──────────────────────────────
-   Once per day per browser, hosted copies send one random ID (32 hex chars,
-   made here, kept in localStorage under tls3_anonId) so daily/weekly active
-   users can be counted. Nothing else is sent: no project data, no names, no
-   cookies. Downloaded copies (file://), unknown hosts and browsers with
+/* ── Anonymous active-user count (v0.49.1; site + version since v0.49.2) ─
+   Once per day per browser, on the first real click, tap, scroll-wheel or key press (never
+   on page load alone, so bots that only open the page don't count), hosted
+   copies send one random ID (32 hex chars,
+   made here, kept in localStorage under tls3_anonId) plus the app version
+   number, so daily/weekly active users can be counted per copy and version.
+   The counter takes the site (which copy) from the browser's Origin header.
+   Nothing else is sent: no project data, no names, no cookies. Downloaded copies (file://), unknown hosts and browsers with
    Do Not Track / Global Privacy Control on never send it. Any failure
    (offline, blocked by a firewall or ad blocker) is silent and harmless,
    apart from the browser's own console note about a failed request. */
@@ -7948,6 +7951,13 @@ const UsagePing={
   HOSTS:['app.timelinestudio.io','adrotar21.github.io','timeline-studio-c9l.pages.dev'],
   ID_KEY:'tls3_anonId',DAY_KEY:'tls3_anonDay',
   ID_RE:/^[0-9a-f]{32}$/,
+  VER_RE:/^\d{1,3}\.\d{1,3}\.\d{1,3}$/,
+  /* Request body: JSON with only the ID and (if well-formed) the app version */
+  payload(id,version){
+    const o={id};
+    if(this.VER_RE.test(String(version||'')))o.v=String(version);
+    return JSON.stringify(o);
+  },
   hostAllowed(loc){
     if(!loc||loc.protocol!=='https:')return false;
     const h=String(loc.hostname||'').toLowerCase();
@@ -7978,6 +7988,26 @@ const UsagePing={
     if(!this.ID_RE.test(id||'')){id=this.newId(cryptoObj);store.setItem(this.ID_KEY,id)}
     return{id,today};
   },
+  /* Real use only: a one-shot listener for the first trusted pointer/key event */
+  _armed:false,_handler:null,_retries:0,EVENTS:['pointerdown','touchstart','keydown','wheel'],
+  onInteract(e){
+    if(!e||e.isTrusted!==true)return;
+    this.disarm();this.send();
+  },
+  arm(doc){
+    doc=doc||(typeof document!=='undefined'?document:null);
+    if(!doc||!doc.addEventListener||this._armed)return;
+    this._handler=this._handler||(e=>this.onInteract(e));
+    this._armed=true;
+    for(const t of this.EVENTS)doc.addEventListener(t,this._handler,{capture:true,passive:true});
+  },
+  disarm(doc){
+    doc=doc||(typeof document!=='undefined'?document:null);
+    if(doc&&doc.removeEventListener&&this._handler)for(const t of this.EVENTS)doc.removeEventListener(t,this._handler,{capture:true});
+    this._armed=false;
+  },
+  /* A failed ping (offline, blocked, rate-limited) re-arms for the next real interaction, twice at most per page */
+  _retry(){if(this._retries<2){this._retries++;this.arm()}},
   send(){
     try{
       if(typeof window==='undefined'||typeof fetch!=='function')return;
@@ -7985,17 +8015,19 @@ const UsagePing={
         cryptoObj:window.crypto,now:new Date()});
       if(!p)return;
       /* text/plain + no credentials = simple CORS request, no cookies, no preflight */
-      fetch(this.ENDPOINT,{method:'POST',body:p.id,headers:{'Content-Type':'text/plain'},
+      const ver=(typeof App!=='undefined'&&App&&App._version)||'';
+      fetch(this.ENDPOINT,{method:'POST',body:this.payload(p.id,ver),headers:{'Content-Type':'text/plain'},
         credentials:'omit',keepalive:true,cache:'no-store',referrerPolicy:'no-referrer'})
-        .then(r=>{if(r&&r.ok){try{window.localStorage.setItem(this.DAY_KEY,p.today)}catch(e){}}})
-        .catch(()=>{});
+        .then(r=>{if(r&&r.ok){try{window.localStorage.setItem(this.DAY_KEY,p.today)}catch(e){}}else this._retry()})
+        .catch(()=>this._retry());
     }catch(e){}
   },
 };
-if(typeof window!=='undefined'&&window.addEventListener){
-  window.addEventListener('load',()=>setTimeout(()=>UsagePing.send(),1500));
-  /* Tabs left open across days: re-check when the tab comes back (no-op if already sent today) */
-  if(typeof document!=='undefined')document.addEventListener('visibilitychange',()=>{
-    if(document.visibilityState==='visible')UsagePing.send();
+if(typeof window!=='undefined'&&typeof document!=='undefined'&&document.addEventListener){
+  UsagePing.arm(document);
+  /* Tabs left open across days: re-arm when the tab comes back; the next real
+     interaction sends (send() is a no-op if already sent today) */
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='visible')UsagePing.arm(document);
   });
 }

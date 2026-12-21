@@ -1,6 +1,6 @@
 # Your Data Stays on Your Device
 
-**Timeline Studio** is designed so that your project files never leave your computer. This isn't a policy decision — it's how the app is built. There is no server that receives your projects, and no mechanism for your project data to be collected, even accidentally. The hosted app does send one anonymous random ID once a day so we can count how many people use it — see [Anonymous usage count](#anonymous-usage-count) below.
+**Timeline Studio** is designed so that your project files never leave your computer. This isn't a policy decision — it's how the app is built. There is no server that receives your projects, and no mechanism for your project data to be collected, even accidentally. The hosted app does send one anonymous random ID and its version number once a day so we can count how many people use it — see [Anonymous usage count](#anonymous-usage-count) below.
 
 **App link:** [https://adrotar21.github.io/timeline-studio/](https://adrotar21.github.io/timeline-studio/)
 
@@ -41,17 +41,18 @@ This isn't about trust — the architecture makes collecting your project data s
 | **No project uploads** | The app never sends your file contents over the network. The only outgoing requests are Google Fonts (for the typeface), optional license validation and the anonymous daily usage count described below — none contain project data. |
 | **Browser sandboxing** | Your browser only allows the app to read files you explicitly select. The File API is read-only and user-initiated. |
 | **Local Storage is local** | Auto-saved session data lives on your device, scoped to your browser. No server can access it. |
-| **No tracking of you** | No cookies, no third-party analytics scripts, no names, no IP addresses stored. Just one random ID per browser, per day, for a user count. |
+| **No tracking of you** | No cookies, no third-party analytics scripts, no names, no IP addresses stored. Just one random ID per browser, per day, with the app version and which copy you used, for a user count. |
 
 ---
 
 ## Anonymous usage count
 
-To know whether people are actually using Timeline Studio, the **hosted** app (app.timelinestudio.io and the GitHub Pages link) sends a tiny request once per day per browser:
+To know whether people are actually using Timeline Studio, and which copy and version they use, the **hosted** app (app.timelinestudio.io and the GitHub Pages link) sends a tiny request once per day per browser, the first time you actually click, tap, scroll or type in the app (simply opening the page sends nothing):
 
-- **What is sent:** a random 32-character ID that your browser makes up the first time and keeps in Local Storage (`tls3_anonId`). It is not derived from you, your device or your files. The request body is only that ID — no project data, no file names, no cookies, no referrer. Like any web request, your IP address and browser type reach Cloudflare's network, but the counter does not store them.
-- **What is stored:** that ID and the date. That's it — no IP address, no browser details, no location. (Your IP is used for a moment to rate-limit abuse, then discarded.) It lets us count daily and weekly active users, and nothing more.
-- **Where:** a small Cloudflare Worker with a Cloudflare D1 database ([source](../worker/usage-worker.js)). Browsers can only send to it from the app's own sites, and it accepts nothing but a well-formed ID.
+- **What is sent:** a random 32-character ID that your browser makes up the first time and keeps in Local Storage (`tls3_anonId`). It is not derived from you, your device or your files. The request body is only that ID and the app's version number (for example `0.49.2`) — no project data, no file names, no cookies, no referrer. Like any web request, your IP address and browser type reach Cloudflare's network, but the counter does not store them.
+- **What is stored:** that ID, the date, the hour of that first use (Detroit time), the version number, and which copy of the app sent it (`app.timelinestudio.io`, `adrotar21.github.io`, or a test preview), worked out from the site address your browser includes with every such request. That's it — no IP address, no browser details, no location, no page path. (Your IP is used for a moment to rate-limit abuse, then discarded.) It lets us count daily and weekly active users per copy and version, and see what time of day people use it, and nothing more.
+- **Where:** a small Cloudflare Worker with a Cloudflare D1 database ([source](../worker/usage-worker.js)). Browsers can only send to it from the app's own sites, and it accepts nothing but a well-formed ID and version number.
+- **Published totals:** the counter also offers a public summary of the totals (how many people per day, per copy, per version and per hour), which never includes any ID.
 - **When it never runs:** downloaded copies opened from disk, and any browser with **Do Not Track** or **Global Privacy Control** turned on. On networks that block it, the request simply fails and the app works exactly the same.
 - **To reset or stop it:** turn on Do Not Track / Global Privacy Control in your browser, or delete just `tls3_anonId` in DevTools → Application → Local Storage (a new random ID is made next time). Don't clear all of the site's Local Storage unless you mean to, since that also removes your auto-saved work.
 
