@@ -212,7 +212,7 @@ const _TIER_CONFIG_DEFAULTS={
 };
 
 const App={
-  _version:'0.49.0',
+  _version:'0.49.1',
   _LICENSING_ENABLED:true, /* Kill switch: set false to bypass all tier gating — flip to true when ready to enforce */
   _tierConfig:null,_resolvedTier:'free',
   proj:newProj(),sel:[],slSel:[],_slSelManual:[],undoStack:[],redoStack:[],
@@ -7935,3 +7935,67 @@ const App={
   },
 };
 document.addEventListener('DOMContentLoaded',()=>App.init());
+/* ── Anonymous active-user count (v0.49.1) ──────────────────────────────
+   Once per day per browser, hosted copies send one random ID (32 hex chars,
+   made here, kept in localStorage under tls3_anonId) so daily/weekly active
+   users can be counted. Nothing else is sent: no project data, no names, no
+   cookies. Downloaded copies (file://), unknown hosts and browsers with
+   Do Not Track / Global Privacy Control on never send it. Any failure
+   (offline, blocked by a firewall or ad blocker) is silent and harmless,
+   apart from the browser's own console note about a failed request. */
+const UsagePing={
+  ENDPOINT:'https://timeline-studio-usage.adamjdrotar.workers.dev/v1/active',
+  HOSTS:['app.timelinestudio.io','adrotar21.github.io','timeline-studio-c9l.pages.dev'],
+  ID_KEY:'tls3_anonId',DAY_KEY:'tls3_anonDay',
+  ID_RE:/^[0-9a-f]{32}$/,
+  hostAllowed(loc){
+    if(!loc||loc.protocol!=='https:')return false;
+    const h=String(loc.hostname||'').toLowerCase();
+    return this.HOSTS.includes(h)||h.endsWith('.timeline-studio-c9l.pages.dev');
+  },
+  optedOut(nav,win){
+    nav=nav||{};win=win||{};
+    if(nav.globalPrivacyControl===true)return true;
+    const dnt=nav.doNotTrack||win.doNotTrack||nav.msDoNotTrack;
+    return dnt==='1'||dnt==='yes';
+  },
+  newId(cryptoObj){
+    const b=new Uint8Array(16);cryptoObj.getRandomValues(b);
+    return Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');
+  },
+  localDay(d){
+    d=d||new Date();
+    return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  },
+  /* Returns the ID to send today, or null if already sent today / not allowed. */
+  prepare(env){
+    const{loc,nav,win,store,cryptoObj,now}=env;
+    if(!this.hostAllowed(loc)||this.optedOut(nav,win))return null;
+    if(!store||!cryptoObj||typeof cryptoObj.getRandomValues!=='function')return null;
+    const today=this.localDay(now);
+    if(store.getItem(this.DAY_KEY)===today)return null;
+    let id=store.getItem(this.ID_KEY);
+    if(!this.ID_RE.test(id||'')){id=this.newId(cryptoObj);store.setItem(this.ID_KEY,id)}
+    return{id,today};
+  },
+  send(){
+    try{
+      if(typeof window==='undefined'||typeof fetch!=='function')return;
+      const p=this.prepare({loc:window.location,nav:navigator,win:window,store:window.localStorage,
+        cryptoObj:window.crypto,now:new Date()});
+      if(!p)return;
+      /* text/plain + no credentials = simple CORS request, no cookies, no preflight */
+      fetch(this.ENDPOINT,{method:'POST',body:p.id,headers:{'Content-Type':'text/plain'},
+        credentials:'omit',keepalive:true,cache:'no-store',referrerPolicy:'no-referrer'})
+        .then(r=>{if(r&&r.ok){try{window.localStorage.setItem(this.DAY_KEY,p.today)}catch(e){}}})
+        .catch(()=>{});
+    }catch(e){}
+  },
+};
+if(typeof window!=='undefined'&&window.addEventListener){
+  window.addEventListener('load',()=>setTimeout(()=>UsagePing.send(),1500));
+  /* Tabs left open across days: re-check when the tab comes back (no-op if already sent today) */
+  if(typeof document!=='undefined')document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='visible')UsagePing.send();
+  });
+}

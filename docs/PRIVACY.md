@@ -1,6 +1,6 @@
 # Your Data Stays on Your Device
 
-**Timeline Studio** is designed so that your project files never leave your computer. This isn't a policy decision — it's how the app is built. There is no server, no database, and no mechanism for your data to be collected, even accidentally.
+**Timeline Studio** is designed so that your project files never leave your computer. This isn't a policy decision — it's how the app is built. There is no server that receives your projects, and no mechanism for your project data to be collected, even accidentally. The hosted app does send one anonymous random ID once a day so we can count how many people use it — see [Anonymous usage count](#anonymous-usage-count) below.
 
 **App link:** [https://adrotar21.github.io/timeline-studio/](https://adrotar21.github.io/timeline-studio/)
 
@@ -26,22 +26,34 @@ When you click **File > Open** and select a `.tlproj` file, your browser reads i
 
 Timeline Studio saves your work automatically to your browser's **Local Storage** — a private storage area on your device that browsers provide to websites. If you close the tab or your browser crashes, your work is waiting for you when you come back.
 
-Local Storage is managed entirely by your browser. It never gets sent to any server, other websites can't access it, and you can clear it anytime through your browser settings. When you use **File > Save**, the app writes a `.tlproj` file to whatever location you choose on disk.
+Local Storage is managed entirely by your browser. Your project data in it never gets sent to any server (the only Local Storage value ever sent is the random usage ID described below), other websites can't access it, and you can clear it anytime through your browser settings. When you use **File > Save**, the app writes a `.tlproj` file to whatever location you choose on disk.
 
 ---
 
 ## Why Your Data Can't Leak
 
-This isn't about trust — the architecture makes data collection structurally impossible:
+This isn't about trust — the architecture makes collecting your project data structurally impossible:
 
 | | |
 |---|---|
-| **No backend** | GitHub Pages is static-only. There is no server-side code to receive or process data. |
-| **No database** | There is nowhere to store user data, even if it were somehow sent. |
-| **No outgoing requests** | The app never sends your file contents over the network. Zero `fetch()` calls, zero uploads. |
+| **No backend for your projects** | The app itself is static files. The only server-side code is the tiny usage counter below, which accepts nothing but a random ID. |
+| **No project database** | There is nowhere to store your project data, even if it were somehow sent. The usage counter's database holds only random IDs and dates. |
+| **No project uploads** | The app never sends your file contents over the network. The only outgoing requests are Google Fonts (for the typeface), optional license validation and the anonymous daily usage count described below — none contain project data. |
 | **Browser sandboxing** | Your browser only allows the app to read files you explicitly select. The File API is read-only and user-initiated. |
 | **Local Storage is local** | Auto-saved session data lives on your device, scoped to your browser. No server can access it. |
-| **No tracking** | No analytics, no cookies, no third-party scripts. |
+| **No tracking of you** | No cookies, no third-party analytics scripts, no names, no IP addresses stored. Just one random ID per browser, per day, for a user count. |
+
+---
+
+## Anonymous usage count
+
+To know whether people are actually using Timeline Studio, the **hosted** app (app.timelinestudio.io and the GitHub Pages link) sends a tiny request once per day per browser:
+
+- **What is sent:** a random 32-character ID that your browser makes up the first time and keeps in Local Storage (`tls3_anonId`). It is not derived from you, your device or your files. The request body is only that ID — no project data, no file names, no cookies, no referrer. Like any web request, your IP address and browser type reach Cloudflare's network, but the counter does not store them.
+- **What is stored:** that ID and the date. That's it — no IP address, no browser details, no location. (Your IP is used for a moment to rate-limit abuse, then discarded.) It lets us count daily and weekly active users, and nothing more.
+- **Where:** a small Cloudflare Worker with a Cloudflare D1 database ([source](../worker/usage-worker.js)). Browsers can only send to it from the app's own sites, and it accepts nothing but a well-formed ID.
+- **When it never runs:** downloaded copies opened from disk, and any browser with **Do Not Track** or **Global Privacy Control** turned on. On networks that block it, the request simply fails and the app works exactly the same.
+- **To reset or stop it:** turn on Do Not Track / Global Privacy Control in your browser, or delete just `tls3_anonId` in DevTools → Application → Local Storage (a new random ID is made next time). Don't clear all of the site's Local Storage unless you mean to, since that also removes your auto-saved work.
 
 ---
 
@@ -51,7 +63,7 @@ This isn't about trust — the architecture makes data collection structurally i
 2. Press **F12** to open Developer Tools
 3. Go to the **Network** tab
 4. Open a `.tlproj` file and make some edits
-5. Watch the network activity — you'll see nothing sent out
+5. Watch the network activity — you'll see none of your project data sent out (on the hosted app you may see one small request to `timeline-studio-usage…workers.dev` carrying only a random ID — see below)
 
 To inspect auto-saved data: **F12 > Application tab > Local Storage** > `https://adrotar21.github.io`. Your session data is right there on your machine.
 
