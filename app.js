@@ -8023,7 +8023,7 @@ document.addEventListener('DOMContentLoaded',()=>App.init());
    address, add it here AND to ALLOWED_ORIGINS in worker-live/. */
 const LiveLoader={
   HOSTS_LIVE:['app.timelinestudio.io'],
-  FILES:['live/yjs.min.js','live/live-core.js','live/live-ui.js'],
+  FILES:['live/yjs.min.js','live/live-core.js','live/live-ui.js','ai/ai-core.js','live/live-ai.js'],
   _p:null,
   available(loc){
     loc=loc||(typeof location!=='undefined'?location:null);if(!loc)return false;

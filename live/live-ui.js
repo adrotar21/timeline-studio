@@ -142,6 +142,7 @@ function onSynced(first){
     if(L.conn.recovered)App.toast('Changes you made here while offline have been added','info',5000);
     L.poll=setInterval(()=>{if(document.visibilityState==='visible')pushNow('me')},1500);setInterval(status,30000);
     if(L.own&&ls.get('tls3_live_fresh','')===L.room)linkDialog('new');
+    if(window.TLSLiveAI)TLSLiveAI.start(L,{el,btn,dialog,closeDialog,myId,pushNow,editLink,copyText,ago,niceVal,dayToX,metrics,ro,ls});
   }else pullSoon();
   here(true);showPeople();
 }
@@ -589,6 +590,7 @@ function decorate(){
     put(subs?lab.querySelector('.sl-lbl-main'):lab,o.main,null,subs?'lv-om':'lv-ol');
     if(subs)(l.subSwimlanes||[]).forEach((s,i)=>{const h=subs.querySelector('.sl-sub-lbl[data-ss-id="'+CSS.escape(s.id)+'"]');if(h)put(h,o.subs[i],s,'lv-os')});
   }
+  if(L.ai)L.ai.draw();
   App.$.tl_body.querySelectorAll('.lv-sel').forEach(n=>n.remove());
   if(L.prefs.cursors&&!App._presMode&&!L.look)for(const p of others())p.sel.forEach((id,i)=>{
     const it=App.$.tl_body.querySelector('.tl-item[data-iid="'+CSS.escape(id)+'"]');if(!it)return;
@@ -722,6 +724,7 @@ function linkDialog(fresh){
   }else if(!L.view&&by)b.append(el('div','lv-note','Made by '+by+', who can also replace the links or end sharing.'));
   if(L.until)b.append(el('div','lv-note','Kept until '+longDate(L.until)+(L.until-Date.now()<100*864e5?'. Once it has been opened on a second day, that becomes a year after the last visit.':'. The date moves on whenever someone opens the timeline.')));
   const more=el('div','lv-more-row');
+  if(L.ai)more.append(btn('lv-text','✨ Work with an AI',()=>L.ai.connect()));
   if(!L.view)more.append(btn('lv-text','Changes and earlier versions',histDialog));
   more.append(btn('lv-text','Save a copy',()=>{closeDialog();saveCopy()}),btn('lv-text','Send a copy instead',()=>{closeDialog();App.shareProject()}));
   b.append(more);f.append(btn('btn btn-secondary','Done',closeDialog));if(fresh)b.querySelector('.lv-link .btn').focus();
@@ -788,7 +791,7 @@ function histDialog(){
   pushNow('me');
   L.feed.read().then(l=>{
     feed.textContent='';if(!l.length)feed.append(el('div','lv-note','None yet. Changes made from now on show up here.'));
-    for(const e of l){const r=el('div','lv-item lv-chg');r.append(sentence(e,e.u===myId()?'You':e.n),el('em','',ago(e.t)));feed.append(r)}
+    for(const e of l){const r=el('div','lv-item lv-chg');r.append(sentence(e,e.u===myId()?'You':e.n));if(e.v)r.firstChild.append(' (suggested by '+e.v+')');r.append(el('em','',ago(e.t)));feed.append(r)}
   });
   L.conn.versions().then(l=>{
     vers.textContent='';if(!l.length)vers.append(el('div','lv-note','None yet. The first one appears after about an hour of use.'));
