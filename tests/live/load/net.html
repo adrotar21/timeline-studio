@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Real network check</title></head>
+<body><pre id="o">Makes one throwaway live timeline on the real server, sends about 150 messages between three connections, and deletes it.
+Press the button to run it.</pre><button id="b">Run</button>
+<script src="../../../live/yjs.min.js"></script><script src="../../../live/live-core.js"></script>
+<script>
+const{LiveModel,LiveCrypto,LiveLink,Y}=TLSLiveCore,RELAY='https://timeline-studio-live.adamjdrotar.workers.dev',o=document.getElementById('o'),wait=ms=>new Promise(r=>setTimeout(r,ms)),now=()=>performance.now();
+const q=(a,p)=>{a.sort((x,y)=>x-y);return a.length?Math.round(a[Math.min(a.length-1,Math.floor(a.length*p))]):null};
+const blank=()=>({name:'',swimlanes:[],items:[],views:[],people:{}});
+document.getElementById('b').onclick=async()=>{
+  document.getElementById('b').disabled=true;o.textContent='running';let made=false;const room=LiveCrypto.token(16),key=LiveCrypto.token(32),admin=LiveCrypto.token(32),L=[];
+  try{
+    const c=await LiveCrypto.open(room,key),m=new LiveModel();m.seed({name:'Speed check',swimlanes:[{id:'l1',name:'Lane',color:'#2563EB',height:120,subSwimlanes:[]}],items:[{id:'i1',type:'milestone',name:'x',date:'2026-03-01',swimlaneId:'l1',deps:[]}],views:[],people:{}},{});
+    const mk=new LiveLink(RELAY,c,m,{state(){}},{});let t=now();await mk.create(admin,18);made=true;const createMs=now()-t;mk.destroy();
+    const edit={B:[],V:[]},cur=[],join=async(name,cr,view)=>{const d=new LiveModel();d.readOnly=!!view;const l=await new Promise((ok,no)=>{const l=new LiveLink(RELAY,cr,d,{state(){},changed(){const v=d.maps.items.get('i1').get('notes');if(v&&edit[name]&&!l.had.has(v)){l.had.add(v);edit[name].push(now()-v)}},synced(){d.build(blank());ok(l)},presence(k,x){if(name==='B'&&x.t)cur.push(now()-x.t)},left(k){l.peers.delete(k)},join(k){l.peers.add(k)},broken:no,hello(){}},{view});l.had=new Set();setTimeout(()=>no(new Error('timeout')),20000);l.connect()});L.push(l);l.d=d;return l};
+    t=now();const A=await join('A',c);const joinMs=now()-t;await join('B',c);await join('V',await LiveCrypto.open(room,c.viewKey,true),true);await wait(500);
+    const rtt=[];for(let i=0;i<8;i++)await new Promise(r=>{const s=now(),h=e=>{if(e.data==='pong'){A.ws.removeEventListener('message',h);rtt.push(now()-s);r()}};A.ws.addEventListener('message',h);A.ws.send('ping')});
+    for(let i=0;i<40;i++){A.d.proj.items[0].notes=String(now());A.d.push('me');await wait(130+Math.random()*80);A.sendPresence({u:'a',n:'A',c:'#2563EB',t:now()});await wait(60)}
+    await wait(1500);
+    o.textContent=JSON.stringify({createMs:Math.round(createMs),joinMs:Math.round(joinMs),roundTripMs:[q(rtt,.5),q(rtt,.99)],editToOtherEditorMs:[q(edit.B,.5),q(edit.B,.95),q(edit.B,1)],editToViewerMs:[q(edit.V,.5),q(edit.V,.95)],cursorMs:[q(cur,.5),q(cur,.95)],n:[edit.B.length,edit.V.length,cur.length]});
+  }catch(e){o.textContent='failed: '+(e.stack||e)}
+  for(const l of L)l.destroy();
+  if(made){const s=await LiveLink.end(RELAY,room,admin).catch(e=>String(e));o.textContent+='\ndeleted: '+(s===204?'yes':s)}
+};
+</script></body></html>
