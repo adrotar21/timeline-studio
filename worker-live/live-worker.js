@@ -450,6 +450,7 @@ export class LiveRoom extends DurableObject {
     try { await this.onMessage(ws, msg); } catch (e) { try { ws.close(4031, pauseReason(e)); } catch (x) { /* gone */ } }
   }
   async onMessage(ws, msg) {
+    if (this.env.PAUSED === '1') { ws.close(4031, 'off'); return; } // connections from before the switch
     if (!this.ready) { ws.close(4010, 'ended'); return; }
     if (!this.allow(ws, typeof msg === 'string' ? msg.length : msg.byteLength)) { ws.close(4029, 'too fast'); return; }
     if (typeof msg === 'string') return;

@@ -40,7 +40,8 @@ with "Replace links".
 ## Off switch
 
 1. Cloudflare dashboard > Workers & Pages > `timeline-studio-live` > Settings > Variables: add the
-   text variable `PAUSED` with the value `1` and deploy. Within seconds nobody can connect, people see
+   text variable `PAUSED` with the value `1` and deploy. Nobody can connect from then on. A timeline that is
+   open already stops at the first change after its room has been quiet for a moment. People see
    "Live editing is switched off for now", and nothing is deleted. Remove the variable to go on.
    (A new deploy of this file without the variable also ends the pause.)
 2. To take the option out of the app too, empty `HOSTS_LIVE` in `app.js` and push, or revert the
