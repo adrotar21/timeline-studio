@@ -39,7 +39,7 @@ const here=(p,moving)=>p.l.sendPresence({u:p.me.id,n:p.me.name,c:p.me.color,cur:
 /* one person: moves the mouse part of the time (a message every 70 ms, as the page does) and edits now and then */
 async function live(p,o){
   await sleep(rnd()*2000);
-  (async()=>{while(!stopping){const t=now()+2000/1;while(now()<t&&!stopping){here(p,true);await sleep(70+rnd()*4)}if(o.move<1)await sleep(2000*(1/o.move-1)*(.6+rnd()*.8))}})();
+  (async()=>{while(!stopping){const t=now()+2000/1;while(now()<t&&!stopping){here(p,true);await sleep((+process.env.CURSOR_MS||70)+rnd()*4)}if(o.move<1)await sleep(2000*(1/o.move-1)*(.6+rnd()*.8))}})();
   while(!stopping){
     await sleep(o.edit*1000*(.5+rnd()));if(stopping)break;
     const I=p.m.proj.items,it=I[Math.floor(rnd()*I.length)];p.sel=[it.id];here(p,true);

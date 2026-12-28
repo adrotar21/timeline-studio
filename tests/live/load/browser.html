@@ -4,9 +4,9 @@
 <body><pre id="o">starting</pre><iframe id="f" title="The app"></iframe>
 <script>
 /* Runs the real app in a live timeline with simulated people, and measures how the page copes. No server is used:
-   the connection is replaced by worker.js. ?runs=editors.items.mode.view,... e.g. 30.300.busy.timeline (view: timeline|split|look) */
+   the connection is replaced by worker.js. ?runs=editors.items.mode.view,... e.g. 30.300.nonstop.timeline (view: timeline|split|look) */
 const d0=new Date();localStorage.setItem('tls3_anonDay',d0.getFullYear()+'-'+String(d0.getMonth()+1).padStart(2,'0')+'-'+String(d0.getDate()).padStart(2,'0'));  // not counted as a user
-const Q=new URLSearchParams(location.search),runs=(Q.get('runs')||'0.30.busy.timeline,30.30.busy.timeline').split(','),secs=+(Q.get('secs')||12);
+const Q=new URLSearchParams(location.search),runs=(Q.get('runs')||'0.30.nonstop.timeline,30.30.nonstop.timeline').split(','),secs=+(Q.get('secs')||12);
 const out=document.getElementById('o'),log=t=>{out.textContent+='\n'+t},wait=ms=>new Promise(r=>setTimeout(r,ms)),now=()=>performance.timeOrigin+performance.now();
 const tok=n=>{for(;;){const t=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(n)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');if(/[A-Za-z0-9]$/.test(t))return t}};
 const pct=(a,q)=>{if(!a.length)return null;a=[...a].sort((x,y)=>x-y);return Math.round(a[Math.min(a.length-1,Math.floor(a.length*q))]*10)/10};
@@ -29,7 +29,7 @@ async function one(spec){
   const draw=[],lat=[],seen=new Set();let on=false;
   for(const m of['renderTL','renderDT']){const g=App[m];App[m]=function(){const t=performance.now(),r=g.apply(App,arguments);if(on){const e=performance.now()-t;if(m==='renderTL')draw.push(e);else if(draw.length)draw[draw.length-1]+=e;
     if(m==='renderTL')for(const i of App.proj.items){const s=/^~([\d.]+)~$/.exec(i.notes||'');if(s&&!seen.has(s[1])){seen.add(s[1]);if(+s[1]>startAt)lat.push(now()-s[1])}}}return r}}
-  let startAt=0;k.postMessage({go:1,n,...(mode==='typical'?{move:.3,edit:20}:{move:1,edit:4})});await wait(4000);
+  let startAt=0;k.postMessage({go:1,n,...(mode==='ordinary'?{move:.3,edit:20}:{move:1,edit:4})});await wait(4000);
   /* frames, blocked time, and a mouse that moves the whole time, 50 times a second */
   const gaps=[],lag=[];let busy=0,long=0,last=0,go=true;const po=new w.PerformanceObserver(l=>{for(const e of l.getEntries())if(on){busy+=e.duration;long=Math.max(long,e.duration)}});try{po.observe({entryTypes:['longtask']})}catch(e){}
   const raf=t=>{if(on&&last)gaps.push(t-last);last=t;if(go)w.requestAnimationFrame(raf)};w.requestAnimationFrame(raf);
