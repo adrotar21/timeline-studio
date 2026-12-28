@@ -356,12 +356,12 @@ function status(){
   const e=App.$.file_subtitle;if(!e)return;
   const c=L.conn,s=!c?'':c.state==='closed'?'ended':c.state==='live'?(c.pending?'saving':'live'):L.started?'offline':'opening';
   const l=L.started&&L.model.last(),who=l?(l.u===myId()&&!L.view?'You':l.n||'Someone')+', '+ago(l.t):'';
-  const t=L.look?'Version from '+when(L.look.at):{live:l?'Last change: '+who:'All changes saved',saving:'Saving…',offline:L.view?'Offline · may be out of date':'Offline · will sync when back',opening:'Opening…',ended:'No longer live'}[s]||'';
+  const t=L.look?'Version from '+when(L.look.at):{live:l?'Last change: '+who:'All changes saved',saving:'Saving…',offline:L.view?'Offline · may be out of date':'Offline · will sync when back',opening:'Opening…',ended:L.why==='replaced'?'This link was replaced':L.why==='toobig'?'No longer shared from here':'No longer live'}[s]||'';
   const cls='file-subtitle'+(s==='live'||s==='saving'?' fi-linked':s==='offline'||s==='ended'?' fi-dirty':'');
   if(e.textContent!==t){[...e.childNodes].forEach(n=>{if(n.nodeType===3)n.remove()});e.append(t)}
   if(e.className!==cls)e.className=cls;
   if(App.$.project_name_display)App.$.project_name_display.dataset.tooltip=L.look?'An earlier version of this live timeline':(ro()?'Live timeline, view only':'Live timeline. Double-click to rename it for everyone')+(l?'<br>Last change by '+U.esc(who):'');
-  const b=$('lv-pill');if(b){b.dataset.s=s;b.lastChild.textContent=L.look?'EARLIER VERSION':s==='ended'?'ENDED':s==='offline'?'OFFLINE':L.view?'LIVE · VIEW ONLY':'LIVE'}
+  const b=$('lv-pill');if(b){b.dataset.s=s;b.lastChild.textContent=L.look?'EARLIER VERSION':s==='ended'?(L.why==='replaced'?'OLD LINK':L.why==='toobig'?'STOPPED':'ENDED'):s==='offline'?'OFFLINE':L.view?'LIVE · VIEW ONLY':'LIVE'}
   const h=document.documentElement.classList;h.toggle('lv-on',L.on&&s!=='ended');h.toggle('lv-ro',ro());h.toggle('lv-look',!!L.look);
 }
 function onBroken(why){
@@ -371,7 +371,7 @@ function onBroken(why){
     ended:['Sharing has ended','The person who shared this timeline ended it.'],
     unreadable:['This timeline can\'t be read','What is stored doesn\'t match this link. Ask the sender for the link again.'],
     toobig:['This timeline has reached its size limit','Recent changes on this computer are not being shared any more. Save a copy, then start a new shared timeline from it.']};
-  const t=T[why]||T.unreadable;
+  const t=T[why]||T.unreadable;L.why=why;
   if(why==='replaced'||why==='badlink'){
     /* this browser may know better: it was replacing the links when the connection broke, or another tab did it */
     const r=roomInfo(),n=!L.view&&(r.next&&r.next.key!==L.key?r.next:r.key!==L.key&&r.key?{key:r.key}:null);
