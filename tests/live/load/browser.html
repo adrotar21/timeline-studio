@@ -16,7 +16,7 @@ function plan(p,n){const base=p.items,o=[...base];p.schedulingMode='manual';for(
 function bench(){const t=performance.now();let x=0;for(let i=0;i<3e7;i++)x=(x*31+i)|0;return Math.round(performance.now()-t)+(x&0)}
 async function one(spec){
   const[N,I,mode,view]=spec.split('.');const n=+N,look=view==='look',room=tok(16),key=tok(32);
-  const f=document.getElementById('f');f.src='../../../index.html';await new Promise(r=>f.onload=r);await wait(500);const w=f.contentWindow,LL=w.eval('LiveLoader'),App=w.eval('App');App._LICENSING_ENABLED=false;
+  const f=document.getElementById('f');f.src='../../../index.html';await new Promise(r=>f.onload=r);await wait(500);const w=f.contentWindow;await new Promise((ok,no)=>{const h=w.document.createElement('script');h.src=new URL('hook.js',location.href).href;h.onload=ok;h.onerror=no;w.document.head.append(h)});const{App,LiveLoader:LL}=w.__load;App._LICENSING_ENABLED=false;
   const proj=plan(await(await fetch('../../../Showcase.tlproj')).json(),+I);
   const k=new Worker('worker.js');let sock=null,ready;const isReady=new Promise(r=>ready=r);let stopped;
   k.onmessage=e=>{const d=e.data;if(d.ready)ready(d.ready);else if(d.stopped!=null)stopped(d.stopped);else if(sock&&sock.onmessage){got++;sock.onmessage({data:d.f.buffer})}};let got=0;
