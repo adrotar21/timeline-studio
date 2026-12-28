@@ -87,9 +87,10 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const PREVIEW_RE = /^https:\/\/[a-z0-9-]{1,63}\.timeline-studio-c9l\.pages\.dev$/;
 const LOCAL_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/;
 
-/* Test period: only the Cloudflare preview copies may use the relay. When live
-   sharing is approved for the public copies, add their addresses here. */
-const ALLOWED_ORIGINS = new Set([]);
+/* The addresses that offer live editing: the public app, and Cloudflare preview copies for
+   testing. The GitHub Pages copy is left out on purpose: it promises that nothing is stored on
+   a server. Keep in step with LiveLoader.HOSTS_LIVE in app.js. */
+const ALLOWED_ORIGINS = new Set(['https://app.timelinestudio.io']);
 
 export function originAllowed(origin, env) {
   if (!origin) return false;
@@ -134,6 +135,15 @@ function refuseSocket(code, reason) {
   return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': PROTO } });
 }
 
+/* Why live editing can't be used at the moment, told to the browser so that it can say so and
+   try again less often: 'limit' = a daily limit of Cloudflare's free plan is used up (back at
+   00:00 UTC, nothing is charged), 'off' = switched off with the variable PAUSED, 'trouble' = anything else.
+   When the limit on requests to Workers is used up, this code doesn't run at all: the browser
+   then only sees that it can't connect. */
+const PAUSE = { limit: 507, off: 423, trouble: 502 };
+export const pauseReason = (e) => (/free tier|free plan|spending cap|daily limit|exceeded allowed/i.test(String((e && e.message) || e)) ? 'limit' : 'trouble');
+const paused = (why, isSocket, headers) => (isSocket ? refuseSocket(4031, why) : new Response(null, { status: PAUSE[why], headers }));
+
 async function readCapped(request, max) {
   if (Number(request.headers.get('Content-Length') || 0) > max) return null;
   if (!request.body) return new Uint8Array(0);
@@ -174,71 +184,78 @@ export default {
     const headers = cors(origin);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     const isSocket = request.headers.get('Upgrade') === 'websocket';
-
-    // Per-IP limits. The IP is used for this check only and is never stored.
-    // Generous on purpose: a whole office can share one address.
-    const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
-    const limiter = request.method === 'POST' ? env.CREATE_LIMITER : env.JOIN_LIMITER;
-    if (limiter) {
-      const { success } = await limiter.limit({ key: ip });
-      if (!success) return isSocket ? refuseSocket(4029, 'busy') : new Response(null, { status: 429, headers });
-    }
-    const stub = env.ROOMS.get(env.ROOMS.idFromName(m[1]));
-
-    if (isSocket) {
-      const protos = (request.headers.get('Sec-WebSocket-Protocol') || '').split(',').map((s) => s.trim());
-      const token = (protos.find((p) => p.startsWith('a.')) || '').slice(2);
-      const owner = (protos.find((p) => p.startsWith('o.')) || '').slice(2);
-      if (!protos.includes(PROTO) || !TOKEN_RE.test(token)) return refuseSocket(4003, 'bad link');
-      const headers = { Upgrade: 'websocket', 'X-Auth': await sha256(token) };
-      if (TOKEN_RE.test(owner)) headers['X-Owner'] = await sha256(owner);
-      return stub.fetch(new Request('https://room/ws', { headers }));
-    }
-    if (request.method === 'POST') {
-      // Body: u16 header length, JSON header {auth, admin, view} (all hashes), then the encrypted first copy
-      const body = await readCapped(request, LIMITS.MAX_FIRST + 1024);
-      if (!body) return new Response(null, { status: 413, headers });
-      const h = unpack(body);
-      if (!h || !TOKEN_RE.test(h.auth || '') || !TOKEN_RE.test(h.admin || '') || h.snap.byteLength < 30) return new Response(null, { status: 400, headers });
-      if (h.view != null && (!TOKEN_RE.test(h.view) || h.view === h.auth)) return new Response(null, { status: 400, headers });
-      if (h.snap.byteLength > LIMITS.MAX_FIRST) return new Response(null, { status: 413, headers });
-      if (!(await powOk(m[1], h.auth, h.pow, LIMITS.POW_BITS))) return new Response(null, { status: 400, headers });
-      const why = await env.ROOMS.get(env.ROOMS.idFromName(GATE)).countNew(ip);
-      if (why) return new Response(null, { status: why === 'address' ? 429 : 503, headers });
-      const r = await stub.create(h.auth, h.admin, h.snap, h.view || null);
-      return new Response(null, { status: r, headers });
-    }
-    if (request.method === 'PUT') {
-      // Owner only. {op:'view', view}: switch on the view-only link of a timeline made before it existed.
-      // {op:'hold'} / {op:'free'}: only the owner can write, while the next step is prepared.
-      // {op:'rekey', auth, view, admin, seq, known:[ids], cur, hist:[[id, bytes]…]} + the current copy and the
-      // earlier versions, all encrypted again under a new key: every link handed out before stops working.
-      const admin = request.headers.get('X-Live-Admin') || '';
-      if (!TOKEN_RE.test(admin)) return new Response(null, { status: 400, headers });
-      const body = await readCapped(request, LIMITS.MAX_MSG + LIMITS.MAX_HIST_BYTES + 8192);
-      if (!body) return new Response(null, { status: 413, headers });
-      const h = unpack(body);
-      const by = await sha256(admin);
-      if (h && (h.op === 'hold' || h.op === 'free')) return new Response(null, { status: await stub.setHold(by, h.op === 'hold'), headers });
-      if (!h || !TOKEN_RE.test(h.view || '')) return new Response(null, { status: 400, headers });
-      if (h.op === 'view') return new Response(null, { status: await stub.setView(by, h.view), headers });
-      if (h.op !== 'rekey' || !TOKEN_RE.test(h.auth || '') || !TOKEN_RE.test(h.admin || '') || h.view === h.auth || !Number.isSafeInteger(h.seq)) return new Response(null, { status: 400, headers });
-      const parts = Array.isArray(h.hist) && h.hist.length <= 100 ? h.hist : null;
-      const good = parts && [h.cur, ...parts.map((x) => Array.isArray(x) && Number.isSafeInteger(x[0]) && x[0] > 0 && x[1])].every((n) => Number.isSafeInteger(n) && n >= 30 && n <= LIMITS.MAX_MSG);
-      const known = Array.isArray(h.known) && h.known.length <= 100 && h.known.every(Number.isSafeInteger);
-      if (!good || !known || h.cur + parts.reduce((a, x) => a + x[1], 0) !== h.snap.byteLength) return new Response(null, { status: 400, headers });
-      let off = h.cur;
-      const hist = parts.map(([id, n]) => { const d = h.snap.slice(off, off + n); off += n; return [id, d]; });
-      return new Response(null, { status: await stub.rekey(by, { auth: h.auth, view: h.view, admin: h.admin, seq: h.seq, known: h.known, snap: h.snap.slice(0, h.cur), hist }), headers });
-    }
-    if (request.method === 'DELETE') {
-      const admin = request.headers.get('X-Live-Admin') || '';
-      if (!TOKEN_RE.test(admin)) return new Response(null, { status: 400, headers });
-      return new Response(null, { status: await stub.destroy(await sha256(admin)), headers });
-    }
-    return new Response(null, { status: 405, headers });
+    // Off switch: Cloudflare dashboard > this Worker > Settings > Variables: PAUSED = 1. Nothing is deleted.
+    if (env.PAUSED === '1') return paused('off', isSocket, headers);
+    try { return await route(request, env, m[1], headers, isSocket); } catch (e) { return paused(pauseReason(e), isSocket, headers); }
   },
 };
+
+async function route(request, env, room, headers, isSocket) {
+  // Per-IP limits. The IP is used for this check only and is never stored.
+  // Generous on purpose: a whole office can share one address.
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const limiter = request.method === 'POST' ? env.CREATE_LIMITER : env.JOIN_LIMITER;
+  if (limiter) {
+    const { success } = await limiter.limit({ key: ip });
+    if (!success) return isSocket ? refuseSocket(4029, 'busy') : new Response(null, { status: 429, headers });
+  }
+  const stub = env.ROOMS.get(env.ROOMS.idFromName(room));
+
+  if (isSocket) {
+    const protos = (request.headers.get('Sec-WebSocket-Protocol') || '').split(',').map((s) => s.trim());
+    const token = (protos.find((p) => p.startsWith('a.')) || '').slice(2);
+    const owner = (protos.find((p) => p.startsWith('o.')) || '').slice(2);
+    if (!protos.includes(PROTO) || !TOKEN_RE.test(token)) return refuseSocket(4003, 'bad link');
+    const pass = { Upgrade: 'websocket', 'X-Auth': await sha256(token) };
+    if (TOKEN_RE.test(owner)) pass['X-Owner'] = await sha256(owner);
+    return await stub.fetch(new Request('https://room/ws', { headers: pass }));
+  }
+  if (request.method === 'POST') {
+    // Body: u16 header length, JSON header {auth, admin, view} (all hashes), then the encrypted first copy
+    const body = await readCapped(request, LIMITS.MAX_FIRST + 1024);
+    if (!body) return new Response(null, { status: 413, headers });
+    const h = unpack(body);
+    if (!h || !TOKEN_RE.test(h.auth || '') || !TOKEN_RE.test(h.admin || '') || h.snap.byteLength < 30) return new Response(null, { status: 400, headers });
+    if (h.view != null && (!TOKEN_RE.test(h.view) || h.view === h.auth)) return new Response(null, { status: 400, headers });
+    if (h.snap.byteLength > LIMITS.MAX_FIRST) return new Response(null, { status: 413, headers });
+    if (!(await powOk(room, h.auth, h.pow, LIMITS.POW_BITS))) return new Response(null, { status: 400, headers });
+    const gate = env.ROOMS.get(env.ROOMS.idFromName(GATE));
+    const why = await gate.countNew(ip);
+    if (why) return new Response(null, { status: why === 'address' ? 429 : 503, headers });
+    let r = 0;
+    try { r = await stub.create(h.auth, h.admin, h.snap, h.view || null); } finally { if (r !== 201) await gate.countGone().catch(() => {}); }
+    return new Response(null, { status: r, headers });
+  }
+  if (request.method === 'PUT') {
+    // Owner only. {op:'view', view}: switch on the view-only link of a timeline made before it existed.
+    // {op:'hold'} / {op:'free'}: only the owner can write, while the next step is prepared.
+    // {op:'rekey', auth, view, admin, seq, known:[ids], cur, hist:[[id, bytes]…]} + the current copy and the
+    // earlier versions, all encrypted again under a new key: every link handed out before stops working.
+    const admin = request.headers.get('X-Live-Admin') || '';
+    if (!TOKEN_RE.test(admin)) return new Response(null, { status: 400, headers });
+    const body = await readCapped(request, LIMITS.MAX_MSG + LIMITS.MAX_HIST_BYTES + 8192);
+    if (!body) return new Response(null, { status: 413, headers });
+    const h = unpack(body);
+    const by = await sha256(admin);
+    if (h && (h.op === 'hold' || h.op === 'free')) return new Response(null, { status: await stub.setHold(by, h.op === 'hold'), headers });
+    if (!h || !TOKEN_RE.test(h.view || '')) return new Response(null, { status: 400, headers });
+    if (h.op === 'view') return new Response(null, { status: await stub.setView(by, h.view), headers });
+    if (h.op !== 'rekey' || !TOKEN_RE.test(h.auth || '') || !TOKEN_RE.test(h.admin || '') || h.view === h.auth || !Number.isSafeInteger(h.seq)) return new Response(null, { status: 400, headers });
+    const parts = Array.isArray(h.hist) && h.hist.length <= 100 ? h.hist : null;
+    const good = parts && [h.cur, ...parts.map((x) => Array.isArray(x) && Number.isSafeInteger(x[0]) && x[0] > 0 && x[1])].every((n) => Number.isSafeInteger(n) && n >= 30 && n <= LIMITS.MAX_MSG);
+    const known = Array.isArray(h.known) && h.known.length <= 100 && h.known.every(Number.isSafeInteger);
+    if (!good || !known || h.cur + parts.reduce((a, x) => a + x[1], 0) !== h.snap.byteLength) return new Response(null, { status: 400, headers });
+    let off = h.cur;
+    const hist = parts.map(([id, n]) => { const d = h.snap.slice(off, off + n); off += n; return [id, d]; });
+    return new Response(null, { status: await stub.rekey(by, { auth: h.auth, view: h.view, admin: h.admin, seq: h.seq, known: h.known, snap: h.snap.slice(0, h.cur), hist }), headers });
+  }
+  if (request.method === 'DELETE') {
+    const admin = request.headers.get('X-Live-Admin') || '';
+    if (!TOKEN_RE.test(admin)) return new Response(null, { status: 400, headers });
+    return new Response(null, { status: await stub.destroy(await sha256(admin)), headers });
+  }
+  return new Response(null, { status: 405, headers });
+}
 
 const frame = (type, nums, body) => {
   const b = body ? new Uint8Array(body) : new Uint8Array(0);
@@ -429,6 +446,10 @@ export class LiveRoom extends DurableObject {
   }
 
   async webSocketMessage(ws, msg) {
+    // When storing fails (a daily limit is used up), say so. The sender still has the change and sends it again later.
+    try { await this.onMessage(ws, msg); } catch (e) { try { ws.close(4031, pauseReason(e)); } catch (x) { /* gone */ } }
+  }
+  async onMessage(ws, msg) {
     if (!this.ready) { ws.close(4010, 'ended'); return; }
     if (!this.allow(ws, typeof msg === 'string' ? msg.length : msg.byteLength)) { ws.close(4029, 'too fast'); return; }
     if (typeof msg === 'string') return;

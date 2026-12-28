@@ -16,7 +16,7 @@ It can't look inside what it stores, so it is made useless for anything else:
 
 | Limit | Value |
 |---|---|
-| Only the app's own addresses may call it | preview copies, for now |
+| Only the app's own addresses may call it | `app.timelinestudio.io` and Cloudflare preview copies |
 | Work the browser must do per new timeline | about half a second |
 | New timelines | 40 a day per address, 200 a day in total, 1,500 at once |
 | First copy / one change / changes since the last full copy | 260 KB / 520 KB / 1.5 MB |
@@ -36,9 +36,26 @@ Turnstile to the create step.
 ## Deleting one or all
 
 The owner can delete a live timeline with "End sharing", or keep it and make every old link useless
-with "Replace links". To switch the whole
-thing off, delete the Worker in the Cloudflare dashboard; the app then works as before, without
-live editing.
+with "Replace links". 
+## Off switch
+
+1. Cloudflare dashboard > Workers & Pages > `timeline-studio-live` > Settings > Variables: add the
+   text variable `PAUSED` with the value `1` and deploy. Within seconds nobody can connect, people see
+   "Live editing is switched off for now", and nothing is deleted. Remove the variable to go on.
+   (A new deploy of this file without the variable also ends the pause.)
+2. To take the option out of the app too, empty `HOSTS_LIVE` in `app.js` and push, or revert the
+   release (`git revert -m 1 <the v0.51.0 merge>`).
+
+Ordinary timelines never call this Worker, so they are not affected by either.
+
+## When a daily limit is reached
+
+On the Workers Free plan nothing is charged: calls fail until 00:00 UTC. The Worker then answers
+"paused", and the page says so, keeps every unsent change in the browser and sends it later. If the
+limit on requests to Workers itself is used up, this code doesn't run, and the page says that it
+can't reach live editing. The daily limits are shared with the usage counter. Don't move the
+account to the Workers Paid plan without setting a spending limit first: there, use above the
+included amount is charged.
 
 ## Settings for a manual deploy
 

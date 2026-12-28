@@ -344,11 +344,32 @@ async function saveCopy(){
 }
 
 /* ── Connection status ───────────────────────────────────────────────── */
+/* Cloudflare's daily limits start again at 00:00 UTC */
+const resetsAt=()=>{const d=new Date();d.setUTCHours(24,0,0,0);const t=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});return(d.toDateString()===new Date().toDateString()?'today at ':'tomorrow at ')+t};
+/* Why it can't connect, in words. '' while it is most likely this person's own connection. */
+function pauseText(why){
+  if(why==='limit')return['Live editing is paused','Today\'s free limit for live editing has been used up. It comes back by itself '+resetsAt()+'.'];
+  if(why==='off')return['Live editing is switched off for now','It comes back by itself once it is switched on again.'];
+  return null;
+}
+/* A bar that stays while live editing is away, so nobody thinks the others can see their changes */
+function pauseBar(){
+  const c=L.conn,done=c.state==='live'&&!c.pending;if(done){c.paused='';L.away=false}
+  if(!L.started||c.state==='closed'||done||!(c.paused&&c.paused!=='trouble')&&c.tries<7&&!L.away){if(done||c.state==='closed'){const o=$('lv-pause');if(o)o.remove()}return}
+  L.away=true;
+  const t=pauseText(c.paused)||['Can\'t reach live editing right now','Still trying. It may be your connection, or live editing may be down for the day.'];
+  const text=t[1]+(L.view?' Until then you see the last version that arrived here.':' You can keep working: your changes stay in this browser and are sent then. Others can\'t see them yet.');
+  let b=$('lv-pause');if(b&&b.dataset.t===text)return;if(b)b.remove();
+  b=el('div','lv-bar');b.id='lv-pause';b.dataset.t=text;b.setAttribute('role','status');b.append(el('b','',t[0]+'. '),el('span','',text),btn('btn btn-secondary','Save a copy',saveCopy));$('main-content').before(b);
+}
 function onState(s){
-  if(s==='offline'&&L.started&&!L.warned){L.warned=true;App.toast('Connection lost. You can keep working: your changes are kept here and sent when you\'re back online.','info',6000)}
-  if(s==='live')L.warned=false;
+  const why=L.conn.paused&&L.conn.paused!=='trouble'?L.conn.paused:'';
+  if(s==='offline'&&L.started&&!L.warned&&!why){L.warned=true;App.toast('Connection lost. You can keep working: your changes are kept here and sent when you\'re back online.','info',6000)}
+  if(s==='live'&&!L.conn.pending)L.warned=false;
+  pauseBar();
+  if(s==='offline'&&!L.started&&why){const t=pauseText(why);card(t[0],t[1]+' This timeline is safe and opens here by itself then.',true);status();return}
   if(s==='offline'&&!L.started&&L.conn.lastCode===4008)card('This timeline is full right now',L.view?'As many people as it can take are looking at it. It opens by itself as soon as someone leaves.':'As many people as it can take are editing it. It opens by itself as soon as someone leaves.',true);
-  else if(s==='offline'&&!L.started&&L.conn.tries>=3)card('Can\'t reach the shared timeline yet','Still trying. If this goes on, check your connection, or whether your network blocks this address.',true);
+  else if(s==='offline'&&!L.started&&L.conn.tries>=3)card('Can\'t reach the shared timeline yet','Still trying. If this goes on, check your connection, or whether your network blocks this address. Live editing may also be down for the day.',true);
   status();
 }
 const ago=t=>{const m=(Date.now()-t)/6e4;return m<1?'just now':m<60?Math.floor(m)+' min ago':when(t)};
@@ -384,7 +405,7 @@ function onBroken(why){
   if(why==='missing'||why==='ended')forgetRoom(true);else if(why==='replaced')forgetRoom();
   if(L.look)leaveLook();
   if(L.started){
-    closeDialog();L.peers.clear();L.watch.clear();showPeople();drawCursors(true);decorate();
+    closeDialog();L.peers.clear();L.watch.clear();showPeople();drawCursors(true);decorate();const o=$('lv-pause');if(o)o.remove();
     let b=$('lv-bar');if(b)b.remove();b=el('div','lv-bar');b.id='lv-bar';
     b.append(el('b','',t[0]+'. '),el('span','',why==='ended'?'What you see is still here until you close this tab.':t[1]+(why==='replaced'?' What you see is still here until you close this tab.':'')),btn('btn btn-primary','Save a copy',saveCopy),btn('btn btn-secondary','My own timelines',goSolo));
     $('main-content').before(b);status();
@@ -653,7 +674,7 @@ function share(){
     go.disabled=true;m.busy=true;go.textContent='Encrypting and sharing…';err.textContent='';
     try{await create();closeDialog();linkDialog(true)}
     catch(e){m.busy=false;go.disabled=false;go.textContent='Try again';L.on=false;
-      err.textContent=e.status===413||e.tooBig?'This timeline is too large to share live. Send a copy or the .tlproj file instead.':e.status===429?'Too many new shared timelines from this network. Try again in a minute, or tomorrow if it keeps happening.':e.status===503?'Today\'s limit for new shared timelines has been reached. Existing ones still work. Please try again tomorrow.':'Couldn\'t reach the sharing service. Check your connection, or whether your network blocks it.'}
+      err.textContent=e.status===413||e.tooBig?'This timeline is too large to share live. Send a copy or the .tlproj file instead.':e.status===429?'Too many new shared timelines from this network. Try again in a minute, or tomorrow if it keeps happening.':e.status===507||e.status===423?pauseText(e.status===507?'limit':'off').join('. ')+' Nothing has changed in your own timeline.':e.status===503?'Today\'s limit for new shared timelines has been reached. Existing ones still work. Please try again tomorrow.':'Couldn\'t reach the sharing service. Check your connection, or whether your network blocks it. Your own timeline works as usual.'}
   });
   f.append(btn('btn btn-secondary','Cancel',closeDialog),go);go.focus();
 }

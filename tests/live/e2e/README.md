@@ -12,6 +12,7 @@ node e_people.mjs    # names, cursors, owners
 node e_conn.mjs      # offline, reconnect, coming back later, bad links, what the server holds, versions
 node e_roles.mjs     # edit, view-only and owner links, replacing links, changes, versions, File menu
 node e_compat.mjs    # timelines made with v0.50.0, and old and new pages at once
+node e_down.mjs      # daily limit reached, switched off, unreachable; which copies offer it
 node e_abuse.mjs     # calls that skip the app: floods, oversize, bulk creation, clean-up
 node e_hostile.mjs   # attacks inside timelines, live and in copy links
 node e_solo.mjs      # old version against new, on five kinds of timeline

@@ -33,7 +33,8 @@ assertIncludes('menu item starts hidden',html,'class="save-dd-item hidden" id="b
 const lb=app.slice(app.indexOf('const LiveLoader={'),app.indexOf('/* ── Anonymous active-user count'));
 const LL=vm.runInNewContext(lb+';LiveLoader',{location:undefined});
 const loc=(h,p='https:')=>({hostname:h,protocol:p});
-for(const h of['adrotar21.github.io','app.timelinestudio.io','timelinestudio.io','timeline-studio-c9l.pages.dev','x.pages.dev','timeline-studio-c9l.pages.dev.evil.com'])assertF('not offered on '+h,LL.available(loc(h)));
+assertT('offered on the public app',LL.available(loc('app.timelinestudio.io')));assertF('not on the public app without https',LL.available(loc('app.timelinestudio.io','http:')));
+for(const h of['adrotar21.github.io','timelinestudio.io','app.timelinestudio.io.evil.com','xapp.timelinestudio.io','timeline-studio-c9l.pages.dev','x.pages.dev','timeline-studio-c9l.pages.dev.evil.com'])assertF('not offered on '+h,LL.available(loc(h)));
 assertT('offered on a preview copy',LL.available(loc('feature-live-coedit.timeline-studio-c9l.pages.dev')));
 assertF('not offered from a downloaded file',LL.available(loc('','file:')));
 

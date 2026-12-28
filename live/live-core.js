@@ -592,6 +592,7 @@ class LiveLink{
       this.ws=null;this.waiting.clear();
       if(this.moving&&ev.code===4003){this.moved=this.closed=true;return}
       if(FINAL[ev.code]){this.closed=true;this.setState('closed');this.on.broken(ev.reason==='replaced'?'replaced':FINAL[ev.code]);return}
+      if(ev.code===4031)this.paused=ev.reason||'trouble';
       if(ev.code===4013){this.closed=true;this.setState('closed');this.on.broken('toobig');return}
       this.lastCode=ev.code;this._retry();
     };
@@ -600,8 +601,9 @@ class LiveLink{
   _drop(){const w=this.ws;this.gen++;this.ws=null;this.waiting.clear();try{w&&w.close()}catch(e){}this._retry()}
   _retry(){
     if(this.closed)return;this.tries++;
-    this.setState(this.tries>1||this.everSynced?'offline':'connecting');
-    const base=this.lastCode===4029||this.lastCode===4008?8000:Math.min(15000,500*Math.pow(1.8,this.tries-1));
+    this.setState(this.tries>1||this.everSynced||this.lastCode===4031?'offline':'connecting');
+    /* Paused for the day or switched off: once a minute is enough. Otherwise quickly at first, then every 15 seconds, and once a minute after about five. */
+    const base=this.lastCode===4031&&this.paused!=='trouble'?60000:this.lastCode===4031||this.lastCode===4029||this.lastCode===4008?8000:Math.min(this.tries>25?60000:15000,500*Math.pow(1.8,this.tries-1));
     this._rt=setTimeout(()=>this.connect(),base*(.7+Math.random()*.6));
   }
   async _in(u,srv,done){

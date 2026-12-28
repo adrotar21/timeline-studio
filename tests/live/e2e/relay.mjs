@@ -7,7 +7,7 @@ export async function relay(opts={}){
   for(const [k,v] of Object.entries(opts.limits||{})) {const re=new RegExp(k+': [\\d_]+');if(!re.test(code))throw k;code=code.replace(re,k+': '+v)}
   if(opts.patch)code=opts.patch(code);
   const mf=new Miniflare({modules:true,script:code,scriptPath:'live.mjs',host:'127.0.0.1',port:opts.port||8788,compatibilityDate:'2026-06-01',
-    durableObjects:{ROOMS:{className:'LiveRoom',useSQLite:true}},bindings:{ALLOW_LOCAL:'1'},...(opts.persist?{durableObjectsPersist:opts.persist}:{})});
+    durableObjects:{ROOMS:{className:'LiveRoom',useSQLite:true}},bindings:{ALLOW_LOCAL:'1',...(opts.bindings||{})},...(opts.persist?{durableObjectsPersist:opts.persist}:{})});
   await mf.ready; return mf;
 }
 const T={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.svg':'image/svg+xml'};

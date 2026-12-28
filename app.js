@@ -7476,6 +7476,7 @@ const App={
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">9. Swimlanes</strong><p>Click <strong>+ Lane</strong> to add. <strong>Double-click</strong> a lane label to edit its name, color, and sub-swimlanes. <strong>Collapse</strong> lanes with the ▼ button. Minimized lanes show ▶ to expand and 👁 to hide. Drag the resize handle between lane labels and the timeline grid to adjust label column width.</p></div>
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">10. Selection & Navigation</strong><p><strong>Ctrl+click</strong> for multi-select. <strong>Alt+drag</strong> or use <strong>Lasso Mode</strong> (toolbar) for area selection. <strong>Ctrl+A</strong> selects all items. <strong>Advanced Search</strong> with regex for complex queries.</p><p><strong>Pan Mode</strong> (Tools → ✋ Pan Mode) lets you click and drag to scroll the timeline in any direction — like the hand tool in Figma or Photoshop. You can also <strong>middle-mouse drag</strong> to pan at any time without toggling. Pan and Lasso modes are mutually exclusive. Press <strong>Escape</strong> to exit Pan Mode. Bind a key to <em>Toggle Pan Mode</em> in Settings → Shortcuts for quick access.</p></div>
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">11. Export & Share</strong><p>Use 📷 for screenshots (full or viewport). Export as SVG, PNG, CSV, or JSON from <strong>Settings → Export</strong>. <strong>Fit to Content</strong> auto-zooms to show everything. Enable the <strong>Watermark</strong> in Settings to add a "Last Updated" date stamp to your timeline — it appears on-screen and is included in all exports and screenshots. You can choose the position and optionally include the project owner.</p></div>
+    ${LiveLoader.available()?`<div style="margin-bottom:16px"><strong style="color:var(--acc)">12. Edit Together</strong><p><strong>File → Edit together</strong> makes a live version that your team can open and edit at the same time. You get one link for people who can edit and one for people who can only look. Live timelines have a teal bar at the top and their own list in the File menu. Unlike everything else in the app, a live timeline is stored on a server, encrypted so that only people with a link can read it. Your own timelines stay in your browser.</p></div>`:''}
     <h3 style="color:var(--tx1);margin:16px 0 12px;font-size:14px">⌨ Keyboard Shortcuts</h3>
     ${this._buildHelpShortcutTable()}
     <div style="font-size:10px;color:var(--tx3);margin-top:6px">Shortcuts marked with <span style="color:var(--acc);font-weight:700">*</span> have been customized from defaults. Manage shortcuts in <strong>Settings → Shortcuts</strong> (<kbd style="background:var(--bg2);padding:1px 4px;border-radius:3px;font-size:9px;font-family:var(--mono)">Ctrl+Shift+K</kbd>).</div>
@@ -8010,17 +8011,18 @@ const App={
   },
 };
 document.addEventListener('DOMContentLoaded',()=>App.init());
-/* ── Live co-editing loader (v0.50.0) ─────────────────────────────────
+/* ── Live co-editing loader (v0.51.0) ─────────────────────────────────
    The whole feature lives in the live/ folder and is fetched only when someone
    starts or opens a live timeline. Until then this does nothing: no files, no
    connections, no storage. Downloaded copies (file://) and any address not
    listed here don't show the option at all, so the three core files still work
    on their own.
-   HOSTS_LIVE is empty on purpose: during the test period only Cloudflare
-   preview copies (and a local test server) offer live editing. To switch it on
-   for the public copies, add their host names here AND in worker-live/. */
+   HOSTS_LIVE: the public app only (Cloudflare preview copies and a local test
+   server offer it too). The GitHub Pages copy is left out on purpose: it was
+   cleared for use on the basis that nothing is stored on a server. To add an
+   address, add it here AND to ALLOWED_ORIGINS in worker-live/. */
 const LiveLoader={
-  HOSTS_LIVE:[],
+  HOSTS_LIVE:['app.timelinestudio.io'],
   FILES:['live/yjs.min.js','live/live-core.js','live/live-ui.js'],
   _p:null,
   available(loc){
@@ -8088,9 +8090,19 @@ const LiveLoader={
     return this._p;
   },
   async open(link){
-    if(!this.available()){App.toast('This copy of Timeline Studio can\'t open live timelines. Ask the sender which address to use.','error',9000);return}
+    if(!this.available()){this.refuse();return}
     try{await this.load()}catch(e){App.toast('Could not load live editing. Check your connection and reload.','error',9000);return}
     TLSLive.open(link);
+  },
+  /* A live link opened in a copy that doesn't have live editing. Nothing is loaded or sent. */
+  refuse(){
+    const mk=(tag,cls,text)=>{const e=document.createElement(tag);e.className=cls;if(text)e.textContent=text;return e};
+    const m=mk('div','modal'),c=mk('div','modal-content modal-sm'),h=mk('div','modal-header'),b=mk('div','modal-body'),f=mk('div','modal-footer'),go=mk('button','btn btn-primary','Go to my own timelines');
+    m.id='live-refused';h.append(mk('h2','','This copy can\'t open live timelines'));
+    b.append(mk('p','','The link is for a timeline that people edit together. This copy of Timeline Studio doesn\'t have that: timelines here stay in your browser. Nothing was opened or sent.'),mk('p','','Use the link at the address it was sent with, or ask the sender for a copy of the timeline.'));
+    b.lastChild.style.marginTop='10px';
+    go.onclick=()=>{history.replaceState(null,'',location.pathname);location.reload()};
+    f.append(go);c.append(h,b,f);m.append(mk('div','modal-overlay'),c);document.body.append(m);go.focus();
   },
   async share(){
     try{await this.load()}catch(e){App.toast('Could not load live editing. Check your connection and try again.','error',5000);return}
