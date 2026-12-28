@@ -383,7 +383,7 @@ function pop(anchor,cls){
   p.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape'){closePop();anchor.focus&&anchor.focus()}});
   return p;
 }
-function closePop(){if(L.pop){const p=L.pop;L.pop=null;p.onclose&&p.onclose();p.remove()}}
+function closePop(){if(L.pop){App.hideTT();const p=L.pop;L.pop=null;p.onclose&&p.onclose();p.remove()}}
 document.addEventListener('pointerdown',e=>{if(L.pop&&!L.pop.contains(e.target)&&!(L.popFrom&&L.popFrom.contains&&L.popFrom.contains(e.target)))closePop()},true);
 
 function namePop(anchor){
@@ -439,6 +439,7 @@ function setOwner(l,s,id){
 }
 function ownerPop(anchor,l,s){
   const p=pop(anchor,'lv-own-pop'),cur=s?s.ownerId||'':l.ownerId||'';
+  App.hideTT();
   const title=el('div','lv-h','Owner of ');title.append(el('b','',(s||l).name||'this lane'));p.append(title);
   const list=el('div','lv-list');p.append(list);
   const add=(id,x,note)=>{const b=btn('lv-item'+(id===cur?' on':''),'',()=>{setOwner(l,s,id);closePop()});b.append(id?badge(x):el('i','lv-b none',''),el('span','',x.name));if(note)b.append(el('em','',note));list.append(b)};

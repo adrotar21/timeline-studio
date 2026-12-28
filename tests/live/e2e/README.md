@@ -17,3 +17,6 @@ node e_file.mjs      # a downloaded copy opened from disk
 ```
 Each takes under a minute and can run beside the others (own ports). Add a word to run only the
 scenarios whose name contains it.
+
+`side-by-side.html` shows one live timeline as two people on one screen, on the deployed preview
+copies: `…/tests/live/e2e/side-by-side?b=<another preview's first address part>#live=…`
