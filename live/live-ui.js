@@ -9,7 +9,7 @@
  */
 (function(){
 'use strict';
-const C=window.TLSLiveCore,{LiveModel,LiveCrypto,LiveLink,mergeDialog,PERSONAL,Y,clean}=C;
+const C=window.TLSLiveCore,{LiveModel,LiveFeed,LiveCrypto,LiveLink,mergeDialog,describe,PERSONAL,Y,clean}=C;
 const LOCAL=location.protocol==='http:';
 const RELAY=LOCAL?'http://'+location.hostname+':'+(+location.port+665):'https://timeline-studio-live.adamjdrotar.workers.dev';
 const $=id=>document.getElementById(id);
@@ -23,7 +23,10 @@ const ANIMALS=['Heron','Otter','Falcon','Fox','Lynx','Osprey','Badger','Puma','C
 const pick=a=>a[crypto.getRandomValues(new Uint32Array(1))[0]%a.length];
 const initials=n=>{const w=String(n||'').trim().split(/\s+/).filter(Boolean);if(!w.length)return'?';const a=[...w[0]],b=w.length>1?[...w[w.length-1]]:null;return(b?a[0]+b[0]:a.slice(0,2).join('')).toUpperCase()};
 
-const L={on:false,peers:new Map(),me:null,prefs:null,hist:null};
+/* L.view: opened with the view-only link. L.own: this browser holds the owner's secret (checked by the relay).
+   L.look: looking at an earlier version. Peers are people who can edit; watch are people with the view-only link. */
+const L={on:false,peers:new Map(),watch:new Map(),me:null,prefs:null,view:false,own:false,look:null};
+const ro=()=>L.view||!!L.look;
 const O={};           // App's own methods, before wrapping
 
 function loadMe(){
@@ -43,10 +46,16 @@ const person=id=>{
 const setPerson=(id,o)=>{if(!App.proj.people)App.proj.people={};App.proj.people[id]=o};
 
 /* ── Rooms this browser has opened (so a lost link can be found again) ─ */
-const rooms=()=>ls.get('tls3_live_rooms',[]).filter(r=>r&&r.room&&r.key);
-function rememberRoom(x){const l=rooms(),old=l.find(r=>r.room===L.room)||{};ls.set('tls3_live_rooms',[{...old,room:L.room,key:L.key,at:Date.now(),...x},...l.filter(r=>r.room!==L.room)].slice(0,12))}
+const rooms=()=>ls.get('tls3_live_rooms',[]).filter(r=>r&&r.room&&(r.key||r.vkey));
+/* An owner's entry is never pushed out by newer ones: it holds the only proof of who made the timeline */
+function keepRooms(l){let n=0;ls.set('tls3_live_rooms',l.filter(r=>r.admin||++n<=30))}
+function rememberRoom(x){const l=rooms(),old=l.find(r=>r.room===L.room)||{};keepRooms([{...old,room:L.room,[L.view?'vkey':'key']:L.key,at:Date.now(),...x},...l.filter(r=>r.room!==L.room)])}
+const forgetRoom=()=>ls.set('tls3_live_rooms',rooms().filter(r=>r.room!==L.room));
 const roomInfo=()=>rooms().find(r=>r.room===L.room)||{};
-const linkOf=(room,key)=>location.origin+location.pathname+'#live='+room+','+key;
+const base=()=>location.origin+location.pathname;
+const editLink=()=>base()+'#live='+L.room+','+L.key;
+const viewLink=()=>base()+'#view='+L.room+','+L.crypt.viewKey;
+const ownerLink=()=>base()+'#own='+L.room+','+L.key+'.'+L.conn.who.admin;
 
 /* ── Start ───────────────────────────────────────────────────────────── */
 /* Second line of defense while other people's data is on the page: the browser itself
@@ -58,30 +67,44 @@ function lockDown(){
   m.content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' data: blob: "+RELAY+" "+ws+" https://timeline-studio-usage.adamjdrotar.workers.dev https://api.lemonsqueezy.com; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'";
   document.head.appendChild(m);
 }
-async function begin(room,key,model){
+async function begin(room,key,model,how){
   lockDown();
-  L.on=true;L.room=room;L.key=key;L.me=loadMe();L.prefs=Object.assign({owners:true,cursors:true},ls.get('tls3_live_prefs',{}));
-  L.as=clean.ID(roomInfo().as)||'';
-  L.crypt=await LiveCrypto.open(room,key);
-  L.model=model||new LiveModel();
+  L.on=true;L.room=room;L.key=key;L.view=!!(how&&how.view);L.me=loadMe();L.prefs=Object.assign({owners:true,cursors:true},ls.get('tls3_live_prefs',{}));
+  L.as=L.view?'':clean.ID(roomInfo().as)||'';
+  L.crypt=await LiveCrypto.open(room,key,L.view);
+  L.model=model||new LiveModel();L.model.readOnly=L.view;
+  if(!L.view){L.feed=new LiveFeed(L.model,L.crypt,()=>({id:myId(),name:L.me.name}));L.model.onWrite=onWrite}
+  const admin=L.view?'':(how&&how.admin)||roomInfo().admin||'';
   L.conn=new LiveLink(RELAY,L.crypt,L.model,{
     state:onState,changed:()=>pullSoon(),synced:onSynced,broken:onBroken,
-    hello:()=>{for(const c of[...L.peers.keys()])if(!L.conn.peers.has(c))L.peers.delete(c)},
+    hello:onHello,
     join:c=>{L.conn.peers.add(c);clearTimeout(L.jt);L.jt=setTimeout(()=>here(true),Math.random()*250)},
-    left:c=>{L.conn.peers.delete(c);L.peers.delete(c);showPeople();decorate();drawCursors()},
-    presence:onPresence,versions:v=>{L.hist=v;if(L.histCb)L.histCb()},
-  });
+    left:c=>{L.conn.peers.delete(c);L.peers.delete(c);L.watch.delete(c);showPeople();decorate();drawCursors()},
+    presence:onPresence,
+  },{view:L.view,admin});
+}
+function onHello(h){
+  for(const m of[L.peers,L.watch])for(const c of[...m.keys()])if(!L.conn.peers.has(c))m.delete(c);
+  const claimed=!!L.conn.who.admin;L.own=claimed&&h.own!==false;L.until=typeof h.until==='number'?h.until:0;
+  if(claimed&&!L.own){L.conn.who.admin='';if(roomInfo().admin)rememberRoom({admin:undefined,mine:false});if(L.claim)App.toast('That owner link no longer works. You can still edit.','error',6000)}
+  if(L.own){rememberRoom({admin:L.conn.who.admin,mine:true});if(L.claim)App.toast('This browser now has your owner rights for this timeline','success',5000)}
+  L.claim=false;L.viewOn=!!h.view;
+  if(L.own&&!L.viewOn&&h.view===false)L.conn.allowView().then(ok=>{L.viewOn=ok}).catch(()=>{});
 }
 async function open(hash){
   const a=LiveCrypto.parse(hash);
   hookApp();
   if(!a||!a.ok){card('This link is incomplete','Part of it is missing, usually because it was cut off when it was copied. Ask the sender to copy it again with the Copy link button.');return}
-  await begin(a.room,a.key);
+  if(a.kind==='own'){
+    /* the owner's secret must not stay in the address bar, where it could be copied and passed on */
+    history.replaceState(null,'',location.pathname+'#live='+a.room+','+a.key);App._liveLink=location.hash;L.claim=true;
+  }
+  await begin(a.room,a.key,null,{view:a.kind==='view',admin:a.admin});
   buildBar();card('Opening the shared timeline…','',true);
   L.conn.connect();
 }
 function personalView(){
-  const v={};for(const k of PERSONAL)v[k]=App.proj[k];
+  const v={};for(const k of PERSONAL)if(!ro()||!/^lock/.test(k))v[k]=App.proj[k];
   const c={};for(const l of App.proj.swimlanes){if(l.collapsed&&l.collapsed!=='expanded')c[l.id]=l.collapsed;for(const s of l.subSwimlanes||[])if(s.collapsed&&s.collapsed!=='expanded')c[s.id]=s.collapsed}
   v.c=c;return v;
 }
@@ -104,34 +127,64 @@ function onSynced(first){
       App.applyTheme();App._renderEmptyPanel();if(p.items.length)App._pendingFit=true;
       L.model.push('auto');
     }
+    if(L.view)settle();
     L.started=true;L.model.startUndo();
-    settleIdentity();card(null);rememberRoom({name:App.proj.name});
+    settleIdentity();card(null);rememberRoom({name:App.proj.name,until:L.until});
+    if(L.own&&!L.model.maps.meta.get('_by'))madeBy();
     O.sched.call(App);buildBar();
     if(L.conn.recovered)App.toast('Changes you made here while offline have been added','info',5000);
-    L.poll=setInterval(()=>{if(document.visibilityState==='visible')pushNow('me')},1500);
+    L.poll=setInterval(()=>{if(document.visibilityState==='visible')pushNow('me')},1500);setInterval(status,30000);
+    if(L.own&&ls.get('tls3_live_fresh','')===L.room)linkDialog('new');
   }else pullSoon();
   here(true);showPeople();
 }
 /* First visit: avoid a name or color someone here already has. Later: carry my latest name over. */
 function settleIdentity(){
-  const people=App.proj.people||{},mine=people[myId()];
+  const people=App.proj.people||{},mine=L.view?null:people[myId()];
   if(mine){if(!L.me.set&&!mine.ph&&mine.name){L.me.name=mine.name;L.me.color=mine.color;saveMe()}else if(mine.name!==L.me.name||mine.color!==L.me.color){setPerson(myId(),{name:L.me.name,color:L.me.color});pushSoon()}return}
   if(!L.me.set)dodge();
 }
 function dodge(){
   const taken=new Set(),names=new Set();const people=App.proj.people||{};
   for(const id in people)if(id!==myId()){taken.add(people[id].color);names.add(people[id].name)}
-  for(const p of L.peers.values())if(p.u!==myId()){taken.add(p.c);names.add(p.n)}
+  for(const p of[...L.peers.values(),...L.watch.values()])if(p.u!==myId()){taken.add(p.c);names.add(p.n)}
   if(!taken.has(L.me.color)&&!names.has(L.me.name))return false;
   const free=COLORS_L.filter(c=>!taken.has(c[1]));const c=pick(free.length?free:COLORS_L);
   let n;for(let i=0;i<40;i++){n=c[0]+' '+pick(ANIMALS);if(!names.has(n))break}
   L.me.name=n;L.me.color=c[1];saveMe();return true;
 }
 
+/* Who made it, for the people who may need a new link from them */
+const madeBy=()=>L.model.doc.transact(()=>L.model.maps.meta.set('_by',{u:myId(),n:L.me.name}),'stamp');
+const maker=()=>{const v=L.model.maps.meta.get('_by');return v&&typeof v==='object'?clean.TEXT(40)(v.n):''};
+
+/* ── Who changed what ────────────────────────────────────────────────── */
+function stampLast(){const l=L.model.last(),now=Date.now();if(!l||l.u!==myId()||l.n!==L.me.name||now-l.t>15000)L.model.stamp({u:myId(),n:L.me.name,t:now});status()}
+function onWrite(before,after,chg,origin){
+  if(origin!=='me'||L.quiet||!['items','lanes','subs','meta','views'].some(c=>chg[c]))return;
+  stampLast();L.feed.add(before,after,chg,App.sel[0]);
+}
+
+/* ── Looking without changing (view-only link, or an earlier version) ── */
+const M=()=>L.look?L.look.model:L.model;
+/* Remember what the timeline looks like untouched, to notice and take back a stray edit */
+function settle(){const p=App.proj;p.locked=p.lockH=p.lockV=true;App.runSchedule();L.base=M().flatten(p)}
+let denied=0;
+function deny(){if(Date.now()-denied<2500)return;denied=Date.now();App.toast(L.look?'This is an earlier version. Go back to the live one to make changes.':'View only: you can look around, but not change this timeline','info',3000)}
+/* The buttons and boxes that edit are switched off below. This catches anything they miss: it is put back at once. */
+function putBack(){
+  const was=App.proj,open={};for(const l of was.swimlanes){open[l.id]=l.collapsed;for(const s of l.subSwimlanes||[])open[s.id]=s.collapsed}
+  const p=newProj();for(const k of PERSONAL)p[k]=was[k];M().build(p);
+  for(const l of p.swimlanes){if(open[l.id])l.collapsed=open[l.id];for(const s of l.subSwimlanes||[])if(open[s.id])s.collapsed=open[s.id]}
+  App.proj=p;App.migrate();App.sel=App.sel.filter(id=>App.gi(id));App.applyTheme();settle();App.refreshPanel();deny();
+}
+const EDITS=['addItem','deleteSel','dupSel','clearSelDeps','showCtx','ctxAct','dtCtxAct','showBulkLinks','doBulkLinks','linkDepFromSel','showSwM','delSwM','reorderSw','addSubSw','propagateFrom','toggleSchedulingMode','showScheduleTransition','applyScheduleTransition','pinAllAndStayManual','stageFP','activateFP','fpApply','autoArrange','autoFitHeights','showSettings','showSettingsShortcuts','showPaste','doPaste','toggleAdvImport','doAdvancedImport','overwriteView','updateView','deleteView','renameView','clearAllViews','captureCurrentView','showSaveViewPrompt','_showSlFmtPopover','_showHdrFmtPopover','_applySlFs','_applyHdrFs','showApplyModal','doApply','startDrag','startTR','nudge','_buildDtCtxMenu','_execDtCtxAction','createFromTemplate'];
+const lockBoxes=box=>{if(ro()&&box)for(const e of box.querySelectorAll('input,select,textarea,button'))e.disabled=true};
+
 /* ── Keeping App.proj and the shared document in step ────────────────── */
 const settingsOpen=()=>{const m=$('settings-modal');return m&&!m.classList.contains('hidden')};
 function pushNow(origin){
-  if(!L.started||!L.model.proj)return;
+  if(!L.started||!L.model.proj||ro())return;
   clearTimeout(L.pt);L.pt=null;
   if(App.proj!==L.model.proj){App.proj=L.model.proj;App.toast('That can\'t replace a shared timeline. Open it in its own tab instead.','error',5000);O.sched.call(App)}
   App.runSchedule();
@@ -142,7 +195,7 @@ function pushNow(origin){
 const pushSoon=()=>{if(L.started&&!L.pt)L.pt=setTimeout(()=>pushNow('me'),40)};
 const pullSoon=()=>{if(!L.lt)L.lt=setTimeout(()=>{L.lt=null;pullNow()},30)};
 function pullNow(){
-  if(!L.started)return;
+  if(!L.started||L.look)return;
   if(L.down){L.pullWaits=true;return}   // mid-drag: the page elements being dragged must stay put
   L.pullWaits=false;
   pushNow('me');takeIn(false);
@@ -150,11 +203,13 @@ function pullNow(){
 /* Apply what is waiting in the document. undoing: it came from this person's own undo or redo. */
 function takeIn(undoing){
   const p=App.proj,edited=App.editItem&&App.editItem.id,ch=L.model.pull();
+  if(L.model.maps.meta.get('_last'))status();
   if(!ch.any)return false;
   App.migrate();
   if(p.autoRange&&ch.items.size&&p.items.some(i=>{const a=i.type==='task'?i.startDate:i.date,b=i.type==='task'?i.endDate:i.date;return a<p.timelineStart||b>p.timelineEnd}))O.autoRange.call(App);
   App.runSchedule();
-  L.model.push('auto');syncStacks();
+  if(L.view)settle();else L.model.push('auto');
+  syncStacks();
   if(ch.meta){App.applyTheme();rememberSoon()}
   const lost=App.sel.length;App.sel=App.sel.filter(id=>App.gi(id));
   App.slSel=App.slSel.filter(s=>App.gs(s.slId));
@@ -187,21 +242,30 @@ function softPanel(){
 function soloTab(){window.open(location.origin+location.pathname,'_blank','noopener');App.toast('Your own timelines open in a separate tab, so this shared one stays as it is','info',4500)}
 function hookApp(){
   if(L.hooked)return;L.hooked=true;
-  for(const k of['sched','snap','undo','redo','autoSave','markDirty','markClean','saveFile','openFile','newProjAct','_openFromMRU','_openInNewTab','_tryReconnect','_updateFileIndicator','renderTL','renderDT','showSwM','saveSwM','showSettings','applySettings','togglePresMode','_packProj','autoRange','shareProject','_docTitle'])O[k]=App[k];
+  for(const k of['sched','snap','undo','redo','autoSave','markDirty','markClean','saveFile','openFile','newProjAct','_openFromMRU','_openInNewTab','_tryReconnect','_updateFileIndicator','renderTL','renderDT','showSwM','saveSwM','showSettings','applySettings','togglePresMode','_packProj','autoRange','shareProject','_docTitle','showModal','renderPanel','renderBulkPanel','_startLockedDragDetect','_toggleMRU','_renderEmptyPanel',...EDITS])O[k]=App[k];
+  for(const k of EDITS){const f=App[k];App[k]=function(...a){if(ro()){deny();return}return f.apply(App,a)}}
   App._shareMode=true;App._fileHandle=null;App._storedHandle=null;App._fileLastModified=0;App._unsaved=false;
   App.$.unsaved_dot.classList.add('hidden');
-  App.sched=function(tl,dt){O.sched.call(App,tl,dt);pushSoon();if(L.selKey!==App.sel.join())here()};
+  App.sched=function(tl,dt){if(ro()&&L.base&&L.started&&M().drifted(L.base))putBack();O.sched.call(App,tl,dt);pushSoon();if(L.selKey!==App.sel.join())here()};
   App.autoSave=()=>{pushSoon();saveView()};
   App.markDirty=App.markClean=()=>{App._unsaved=false;App._docTitle(false)};
-  App.snap=()=>{if(!L.started)return;pushNow('me');L.model.um.stopCapturing();App.undoStack=[...App.undoStack,0];App.redoStack=[]};
+  App.snap=()=>{if(!L.started||ro())return;pushNow('me');L.model.um.stopCapturing();App.undoStack=[...App.undoStack,0];App.redoStack=[]};
   const step=(can,go,msg)=>()=>{
-    if(!L.started)return;pushNow('me');const u=L.model.um;if(!u[can]())return;
-    u.stopCapturing();u[go]();u.stopCapturing();takeIn(true);syncStacks();App.refreshPanel();App.toast(msg);
+    if(ro()){deny();return}
+    if(!L.started)return;pushNow('me');if(L.model.hasDirty())takeIn(false);const u=L.model.um;if(!u[can]())return;
+    const was={};for(const c in L.model.shadow)was[c]={...L.model.shadow[c]};
+    u.stopCapturing();u[go]();u.stopCapturing();takeIn(true);stampLast();L.feed.add(was,L.model.shadow,null,App.sel[0]);syncStacks();App.refreshPanel();App.toast(msg);
   };
   App.undo=step('canUndo','undo','Undone');App.redo=step('canRedo','redo','Redone');
   App.saveFile=saveCopy;
-  App.openFile=App.newProjAct=App._openFromMRU=App._openInNewTab=soloTab;
-  App._tryReconnect=async()=>{linkDialog();return true};
+  App.openFile=App.newProjAct=soloTab;
+  App._openFromMRU=id=>{const e=App._mruCache.find(x=>x.id===id);if(e&&e.handle)O._openInNewTab.call(App,id,false);else soloTab()};
+  App._tryReconnect=async()=>{if(L.view)linkDialog();else histDialog();return true};
+  App._docTitle=()=>{document.title=(App.proj&&App.proj.name||'Timeline')+' (live) — Timeline Studio'};
+  App.showModal=function(id){if(ro()&&['pname-modal','sw-modal','settings-modal','paste-modal','bulk-links-modal','apply-modal','save-view-modal','manage-views-modal','sched-transition-modal'].includes(id)){deny();return}return O.showModal.apply(App,arguments)};
+  for(const k of['renderPanel','renderBulkPanel'])App[k]=function(){O[k].apply(App,arguments);lockBoxes(App.$.panel_body)};
+  App._renderEmptyPanel=()=>{O._renderEmptyPanel.call(App);if(ro())App.$.panel_body.querySelectorAll('div').forEach(d=>{if(/to edit its/.test(d.textContent)&&!d.children.length)d.textContent='Select an item to see its details'})};
+  App._startLockedDragDetect=e=>{if(ro())return;O._startLockedDragDetect.call(App,e)};
   App._updateFileIndicator=status;
   App._packProj=src=>{const p=O._packProj.call(App,src);if(!src){p.name=(p.name||'Timeline')+' (copy, '+U.fmt(U.iso(new Date()),'MMM D')+')'}return p};
   App.renderTL=()=>{O.renderTL.call(App);L.tl=null;decorate();drawCursors(true)};
@@ -223,15 +287,12 @@ function hookApp(){
     const mine=META();for(const k in mine){const v=mergeDialog(base[k],mine[k],now[k]);if(v!==undefined)App.proj[k]=v}
     App.applyTheme();App.sched();
   };
-  App.togglePresMode=()=>{O.togglePresMode.call(App);document.body.classList.toggle('lv-present',App._presMode);here(true);drawCursors(true)};
-  App._presCleanup=(f=>function(){f.call(App);document.body.classList.remove('lv-present')})(App._presCleanup);
+  App.togglePresMode=()=>{O.togglePresMode.call(App);document.documentElement.classList.toggle('lv-present',App._presMode);here(true);drawCursors(true)};
+  App._presCleanup=(f=>function(){f.call(App);document.documentElement.classList.remove('lv-present')})(App._presCleanup);
   const cb=$('btn-share-banner-dismiss');if(cb)cb.click();
-  const sv=$('btn-save'),sa=$('btn-save-as'),nw=$('btn-new'),op=$('btn-open-recent'),lv=$('btn-share-live');
   const label=(n,t)=>{if(n){const s=n.querySelector('span');n.textContent='';if(s)n.append(s);n.append(' '+t)}};
-  label(sv,'Save a copy to this computer');if(sa)sa.style.display='none';
-  label(nw,'New (in a new tab)');label(op,'Open (in a new tab)');if(op)op.onclick=null;
-  label(lv,'Edit together: link and people…');
-  App._toggleMRU=soloTab;
+  label($('btn-save'),'Save a copy to this computer');const sa=$('btn-save-as');if(sa)sa.style.display='none';
+  label($('btn-new'),'New (in a new tab)');label($('btn-share-live'),'Share this live timeline…');
   document.addEventListener('mousedown',e=>{if(e.target.closest('#tl-container,#data-container'))L.down=true},true);
   const release=()=>{if(!L.down)return;L.down=false;setTimeout(()=>{if(L.pullWaits)pullNow()},0)};
   document.addEventListener('mouseup',release,true);
@@ -242,8 +303,8 @@ function hookApp(){
   App.$.data_table_wrap&&App.$.data_table_wrap.addEventListener('scroll',()=>drawCursors(true),true);
   addEventListener('resize',()=>drawCursors(true));
   addEventListener('beforeunload',e=>{if(L.conn&&L.conn.pending){e.preventDefault();e.returnValue=''}});
-  addEventListener('pagehide',()=>{pushNow('me');L.conn&&L.conn.flush()});
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){pushNow('me');L.conn&&L.conn.flush();L.cur=null}here(true)});
+  addEventListener('pagehide',()=>{pushNow('me');if(L.conn&&!L.view)L.conn.flush()});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){pushNow('me');if(L.conn&&!L.view){L.conn.flush();if(L.feed)L.feed.flush().then(()=>L.conn.flush())}L.cur=null}here(true)});
   status();
 }
 function freshen(){
@@ -259,15 +320,15 @@ function renderDT(){
     if(isPicker(a)){L.dtStale=true;return}
     if(a.dataset.id&&isText(a))back={q:'[data-id="'+CSS.escape(a.dataset.id)+'"][data-f="'+a.dataset.f+'"]',s:a.selectionStart,e:a.selectionEnd};
   }
-  L.mute=true;O.renderDT.call(App);L.mute=false;
+  O.renderDT.call(App);lockBoxes(tb);
   if(back){const b=tb.querySelector(back.q);if(b){b.focus({preventScroll:true});try{b.setSelectionRange(back.s,back.e)}catch(e){}}}
   decorateDT();drawCursors(true);
 }
-let vt;function saveView(){clearTimeout(vt);vt=setTimeout(()=>{if(!L.started)return;const all=ls.get('tls3_live_view',{});all[L.room]={t:Date.now(),v:personalView()};const keep=Object.entries(all).sort((a,b)=>b[1].t-a[1].t).slice(0,15);ls.set('tls3_live_view',Object.fromEntries(keep))},600)}
+let vt;function saveView(){clearTimeout(vt);vt=setTimeout(()=>{if(!L.started||L.look)return;const all=ls.get('tls3_live_view',{});all[L.room]={t:Date.now(),v:personalView()};const keep=Object.entries(all).sort((a,b)=>b[1].t-a[1].t).slice(0,15);ls.set('tls3_live_view',Object.fromEntries(keep))},600)}
 
 async function saveCopy(){
   if(!L.started)return;pushNow('me');
-  const data=JSON.stringify(App.proj,(k,v)=>k[0]==='_'?undefined:v,2),name=(App.proj.name||'timeline').replace(/[\\/:*?"<>|]/g,'-')+' (copy '+U.iso(new Date())+').tlproj';
+  const data=JSON.stringify(ro()?{...App.proj,locked:false,lockH:false,lockV:false}:App.proj,(k,v)=>k[0]==='_'?undefined:v,2),name=(App.proj.name||'timeline').replace(/[\\/:*?"<>|]/g,'-')+(L.look?' (version '+U.iso(new Date(L.look.at)):' (copy '+U.iso(new Date()))+').tlproj';
   if(window.showSaveFilePicker){
     try{const h=await showSaveFilePicker({suggestedName:name,types:[{description:'Timeline Project',accept:{'application/json':['.tlproj','.json']}}]});const w=await h.createWritable();await w.write(data);await w.close();App.toast('Copy saved. The shared timeline stays live.','success',3500);return}
     catch(e){if(e.name==='AbortError')return}
@@ -279,31 +340,37 @@ async function saveCopy(){
 function onState(s){
   if(s==='offline'&&L.started&&!L.warned){L.warned=true;App.toast('Connection lost. You can keep working: your changes are kept here and sent when you\'re back online.','info',6000)}
   if(s==='live')L.warned=false;
-  if(s==='offline'&&!L.started&&L.conn.tries>=3)card('Can\'t reach the shared timeline yet','Still trying. If this goes on, check your connection, or whether your network blocks this address.',true);
+  if(s==='offline'&&!L.started&&L.conn.lastCode===4008)card('This timeline is full right now',L.view?'As many people as it can take are looking at it. It opens by itself as soon as someone leaves.':'As many people as it can take are editing it. It opens by itself as soon as someone leaves.',true);
+  else if(s==='offline'&&!L.started&&L.conn.tries>=3)card('Can\'t reach the shared timeline yet','Still trying. If this goes on, check your connection, or whether your network blocks this address.',true);
   status();
 }
+const ago=t=>{const m=(Date.now()-t)/6e4;return m<1?'just now':m<60?Math.floor(m)+' min ago':when(t)};
 function status(){
   const e=App.$.file_subtitle;if(!e)return;
   const c=L.conn,s=!c?'':c.state==='closed'?'ended':c.state==='live'?(c.pending?'saving':'live'):L.started?'offline':'opening';
-  const t={live:'Live · all changes saved',saving:'Live · saving…',offline:'Offline · will sync when back',opening:'Opening…',ended:'No longer live'}[s]||'';
+  const l=L.started&&L.model.last(),who=l?(l.u===myId()&&!L.view?'You':l.n||'Someone')+', '+ago(l.t):'';
+  const t=L.look?'Version from '+when(L.look.at):{live:l?'Last change: '+who:'All changes saved',saving:'Saving…',offline:L.view?'Offline · may be out of date':'Offline · will sync when back',opening:'Opening…',ended:'No longer live'}[s]||'';
   const cls='file-subtitle'+(s==='live'||s==='saving'?' fi-linked':s==='offline'||s==='ended'?' fi-dirty':'');
   if(e.textContent!==t){[...e.childNodes].forEach(n=>{if(n.nodeType===3)n.remove()});e.append(t)}
   if(e.className!==cls)e.className=cls;
-  if(App.$.project_name_display)App.$.project_name_display.dataset.tooltip='Shared timeline. Double-click to rename it for everyone';
-  const b=$('lv-share');if(b)b.dataset.s=s;
+  if(App.$.project_name_display)App.$.project_name_display.dataset.tooltip=L.look?'An earlier version of this live timeline':(ro()?'Live timeline, view only':'Live timeline. Double-click to rename it for everyone')+(l?'<br>Last change by '+U.esc(who):'');
+  const b=$('lv-pill');if(b){b.dataset.s=s;b.lastChild.textContent=L.look?'EARLIER VERSION':s==='ended'?'ENDED':s==='offline'?'OFFLINE':L.view?'LIVE · VIEW ONLY':'LIVE'}
+  const h=document.documentElement.classList;h.toggle('lv-on',L.on&&s!=='ended');h.toggle('lv-ro',ro());h.toggle('lv-look',!!L.look);
 }
 function onBroken(why){
   const T={badlink:['This link doesn\'t open the timeline','The timeline exists, but the key at the end of the link is wrong. Ask the sender to copy the link again.'],
-    missing:['This shared timeline isn\'t there','It may have been ended by the person who shared it, or removed because nobody opened it for 90 days. If someone has a saved copy, they can share it again.'],
+    missing:['This shared timeline isn\'t there','It may have been ended by the person who shared it, or removed because nobody opened it for a long time. If someone has a saved copy, they can share it again.'],
+    replaced:['This link has been replaced','The owner made new links for this timeline, so the old ones no longer open it. Ask '+(L.started&&maker()||'the owner')+' for the new link.'],
     ended:['Sharing has ended','The person who shared this timeline ended it.'],
     unreadable:['This timeline can\'t be read','What is stored doesn\'t match this link. Ask the sender for the link again.'],
     toobig:['This timeline has reached its size limit','Recent changes on this computer are not being shared any more. Save a copy, then start a new shared timeline from it.']};
   const t=T[why]||T.unreadable;
-  if(why==='missing'||why==='ended')ls.set('tls3_live_rooms',rooms().filter(r=>r.room!==L.room));
+  if(['missing','ended','replaced'].includes(why))forgetRoom();
+  if(L.look)leaveLook();
   if(L.started){
-    L.peers.clear();showPeople();drawCursors(true);decorate();
+    closeDialog();L.peers.clear();L.watch.clear();showPeople();drawCursors(true);decorate();
     let b=$('lv-bar');if(b)b.remove();b=el('div','lv-bar');b.id='lv-bar';
-    b.append(el('b','',t[0]+'. '),el('span','',why==='ended'?'What you see is still here until you close this tab.':t[1]),btn('btn btn-primary','Save a copy',saveCopy),btn('btn btn-secondary','My own timelines',goSolo));
+    b.append(el('b','',t[0]+'. '),el('span','',why==='ended'?'What you see is still here until you close this tab.':t[1]+(why==='replaced'?' What you see is still here until you close this tab.':'')),btn('btn btn-primary','Save a copy',saveCopy),btn('btn btn-secondary','My own timelines',goSolo));
     $('main-content').before(b);status();
   }else card(t[0],t[1]);
 }
@@ -319,14 +386,18 @@ function card(title,text,busy){
 
 /* ── Who is here ─────────────────────────────────────────────────────── */
 function here(now){
-  if(!L.started)return;L.selKey=App.sel.join();
+  if(!L.started)return;L.selKey=App.sel.join();if(L.view&&!now)return;
   const wait=now?0:Math.max(0,70-(Date.now()-(L.sentAt||0)));
   if(L.ht){if(!now)return;clearTimeout(L.ht)}
   L.ht=setTimeout(()=>{L.ht=null;L.sentAt=Date.now();if(!L.conn.peers||!L.conn.peers.size)return;
-    L.conn.sendPresence({u:myId(),n:L.me.name,c:L.me.color,cur:document.visibilityState==='visible'&&!App._presMode?L.cur||null:null,sel:App.sel.slice(0,12)})},wait);
+    L.conn.sendPresence({u:myId(),n:L.me.name,c:L.me.color,cur:document.visibilityState==='visible'&&!App._presMode&&!ro()?L.cur||null:null,sel:ro()?[]:App.sel.slice(0,12)})},wait);
 }
 function onPresence(conn,o){
   const u=clean.ID(o.u);if(!u)return;
+  if(conn&1){   // the relay marks view-only connections; they have a name here and nothing else
+    if(!L.watch.has(conn)&&L.watch.size>200)return;
+    L.watch.set(conn,{u,n:clean.TEXT(40)(o.n)||'Someone',c:clean.HEX(o.c)||'#64748b'});showPeople();return;
+  }
   if(!L.peers.has(conn)&&L.peers.size>60)return;
   const cur=o.cur&&typeof o.cur==='object'?o.cur:null,num=v=>typeof v==='number'&&isFinite(v)?v:0;
   const old=L.peers.get(conn);
@@ -341,13 +412,16 @@ function onPresence(conn,o){
   }else if(old.sel.join()!==p.sel.join()){decorate();decorateDT()}
   drawCursors();
 }
+const watchers=()=>[...new Map([...L.watch.values()].map(p=>[p.u,p])).values()];
 const others=()=>{const m=new Map();for(const[c,p]of L.peers)if(p.u!==myId()){const o=m.get(p.u);if(!o||(p.at>o.at))m.set(p.u,{...p,conn:c})}return[...m.values()]};
 function buildBar(){
   if($('lv-top'))return;
   const t=el('div','lv-top');t.id='lv-top';
   const who=el('div','lv-who');who.id='lv-who';
   const chip=btn('lv-chip','',e=>{e.stopPropagation();namePop(chip)});chip.id='lv-chip';
-  const s=btn('lv-share','',e=>{e.stopPropagation();linkDialog()});s.id='lv-share';s.append(el('i'),'Share');s.dataset.tooltip='Link and people for this shared timeline';
+  const s=btn('lv-share','Share',e=>{e.stopPropagation();linkDialog()});s.id='lv-share';s.dataset.tooltip='Links and people for this live timeline';
+  const pl=btn('lv-pill','',e=>{e.stopPropagation();if(L.look)return;linkDialog()});pl.id='lv-pill';pl.append(el('i'),el('span','','LIVE'));pl.dataset.tooltip='Live: everyone with the link sees this same version, and changes show up as they happen.<br>Click for links and people';
+  $('project-name-display').before(pl);
   t.append(who,chip,s,el('div','toolbar-separator'));
   const r=document.querySelector('.toolbar-right');r.insertBefore(t,r.firstChild);
   const v=$('view-dropdown');
@@ -368,6 +442,7 @@ function showPeople(){
   const w=$('lv-who');if(!w)return;w.textContent='';const l=others();
   for(const p of l.slice(0,4)){const a=btn('lv-av',initials(p.n),()=>goTo(p));a.style.background=p.c;a.dataset.tooltip=U.esc(p.n)+' is here. Click to go to their cursor';w.append(a)}
   if(l.length>4){const m=btn('lv-av lv-more','+'+(l.length-4),()=>linkDialog());w.append(m)}
+  const v=watchers();if(v.length){const e=btn('lv-eye','👁 '+v.length,()=>linkDialog());e.dataset.tooltip=U.esc(v.slice(0,8).map(p=>p.n).join(', '))+(v.length>8?' and '+(v.length-8)+' more':'')+(v.length===1?' is':' are')+' looking, view only';w.append(e)}
 }
 function goTo(p){
   const q=[...L.peers.values()].find(x=>x.u===p.u),at=q&&q.cur?spot(q.cur):null;
@@ -394,10 +469,11 @@ function namePop(anchor){
   const save=()=>{const n=f.value.trim().replace(/\s+/g,' ').slice(0,40);if(!n||n===L.me.name)return;L.me.name=n;L.me.set=true;meChanged()};
   f.onkeydown=e=>{if(e.key==='Enter'){save();closePop()}};p.onclose=save;
   p.append(el('div','lv-h','Your name'),f,el('div','lv-note','Shown next to your cursor and on lanes you own. Saved in this browser, no account.'));
+  if(L.view)p.querySelector('.lv-note').textContent='So the people editing know who is looking. Saved in this browser, no account.';
   const sw=el('div','lv-sw');
   for(const[n,c]of COLORS_L){const b=btn('lv-c'+(c===L.me.color?' on':''),'',()=>{L.me.color=c;for(const x of sw.children)x.classList.toggle('on',x===b);meChanged()});b.style.background=c;b.title=n;b.setAttribute('aria-label',n);sw.append(b)}
   p.append(sw);
-  const online=new Set(others().map(o=>o.u)),known=Object.entries(App.proj.people||{}).filter(([id])=>id!==myId()&&!online.has(id));
+  const online=new Set(others().map(o=>o.u)),known=ro()?[]:Object.entries(App.proj.people||{}).filter(([id])=>id!==myId()&&!online.has(id));
   if(known.length){
     p.append(el('div','lv-h lv-h2','Already on this timeline?'));const list=el('div','lv-list');
     for(const[id,x]of known.slice(0,40)){const b=btn('lv-item','',()=>{beSomeone(id,x);p.onclose=null;closePop()});b.append(badge(x),el('span','',x.name),el('em','','That\'s me'));list.append(b)}
@@ -406,7 +482,8 @@ function namePop(anchor){
   p.place();f.focus();
 }
 function meChanged(){
-  saveMe();if((App.proj.people||{})[myId()]){setPerson(myId(),{name:L.me.name,color:L.me.color});pushSoon()}
+  saveMe();if(!ro()&&(App.proj.people||{})[myId()]){setPerson(myId(),{name:L.me.name,color:L.me.color});pushSoon()}
+  if(L.own&&L.started&&!ro()&&(L.model.maps.meta.get('_by')||{}).u===myId())madeBy();
   showChip();here(true);O.sched.call(App,true,false);
 }
 /* Take over a name that was prepared for me, or that I used on another computer */
@@ -466,7 +543,8 @@ function decorate(){
     const lab=box.querySelector('.sl-lbl[data-sl-id="'+CSS.escape(l.id)+'"]');if(!lab||lab.classList.contains('sl-hidden-indicator'))continue;
     const o=ownersShown(l),subs=lab.querySelector('.sl-lbl-subs');
     const put=(host,id,s,cls)=>{
-      const x=id?person(id):null,b=btn('lv-ob '+cls+(x?'':' lv-add'),x?initials(x.name):'+',e=>{e.stopPropagation();ownerPop(b,l,s)});
+      if(!id&&ro())return;
+      const x=id?person(id):null,b=btn('lv-ob '+cls+(x?'':' lv-add'),x?initials(x.name):'+',e=>{e.stopPropagation();if(!ro())ownerPop(b,l,s)});
       if(x)b.style.background=x.color;b.dataset.tooltip=x?'Owner: '+U.esc(x.name)+(x.me?' (you)':''):s?'Give this sub-lane its own owner':'Set an owner for this lane';b.setAttribute('aria-label',x?'Owner: '+x.name:'Set owner');
       for(const t of['mousedown','dblclick','contextmenu'])b.addEventListener(t,e=>e.stopPropagation());
       host.append(b);
@@ -475,7 +553,7 @@ function decorate(){
     if(subs)(l.subSwimlanes||[]).forEach((s,i)=>{const h=subs.querySelector('.sl-sub-lbl[data-ss-id="'+CSS.escape(s.id)+'"]');if(h)put(h,o.subs[i],s,'lv-os')});
   }
   App.$.tl_body.querySelectorAll('.lv-sel').forEach(n=>n.remove());
-  if(L.prefs.cursors&&!App._presMode)for(const p of others())p.sel.forEach((id,i)=>{
+  if(L.prefs.cursors&&!App._presMode&&!L.look)for(const p of others())p.sel.forEach((id,i)=>{
     const it=App.$.tl_body.querySelector('.tl-item[data-iid="'+CSS.escape(id)+'"]');if(!it)return;
     const s=el('div','lv-sel');s.style.borderColor=p.c;if(i===0){const t=el('span','',p.n);t.style.background=p.c;if(it.getBoundingClientRect().top-App.$.tl_body.getBoundingClientRect().top<18)t.className='under';s.append(t)}it.append(s);
   });
@@ -483,7 +561,7 @@ function decorate(){
 function decorateDT(){
   if(!L.started||App.view==='timeline')return;const tb=App.$.dt_body;
   tb.querySelectorAll('.lv-dr').forEach(r=>{r.classList.remove('lv-dr');r.style.removeProperty('--lv');r.removeAttribute('title')});
-  if(L.prefs.cursors)for(const p of others())for(const id of p.sel){const r=tb.querySelector('tr[data-iid="'+CSS.escape(id)+'"]');if(r){r.classList.add('lv-dr');r.style.setProperty('--lv',p.c);r.title=p.n+' has this selected'}}
+  if(L.prefs.cursors&&!L.look)for(const p of others())for(const id of p.sel){const r=tb.querySelector('tr[data-iid="'+CSS.escape(id)+'"]');if(r){r.classList.add('lv-dr');r.style.setProperty('--lv',p.c);r.title=p.n+' has this selected'}}
   if(L.prefs.owners)for(const h of tb.querySelectorAll('.dt-sw-hdr')){const l=App.gs(h.dataset.slId),x=l&&person(ownersShown(l).main);if(x){const b=badge(x);b.title='Owner: '+x.name;h.firstElementChild.append(b)}}
 }
 
@@ -522,7 +600,7 @@ function drawCursors(jump){
   L.dc=requestAnimationFrame(()=>{
     L.dc=null;let lay=$('lv-cursors');if(!lay){lay=el('div');lay.id='lv-cursors';document.body.append(lay)}
     const seen=new Set(),pp=App.$.props_panel.getBoundingClientRect(),edge=App.panelCollapsed||!pp.width?innerWidth:pp.left-4;   // not over the side panel
-    if(L.prefs.cursors&&!App._presMode)for(const[conn,p]of L.peers){
+    if(L.prefs.cursors&&!App._presMode&&!L.look)for(const[conn,p]of L.peers){
       if(!p.cur||p.u===myId()&&!p.cur)continue;const s=spot(p.cur);if(!s||!s.box)continue;
       const b=s.box.getBoundingClientRect();if(s.x<b.left||s.y<b.top||s.x>Math.min(b.right-6,edge)||s.y>b.bottom-6)continue;
       let c=lay.querySelector('[data-c="'+conn+'"]');
@@ -545,19 +623,17 @@ function dialog(title){
   m.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape'&&!m.busy)closeDialog()});
   return{m,b,f};
 }
-const closeDialog=()=>{const m=$('lv-modal');if(m)m.remove();L.histCb=null};
+const closeDialog=()=>{const m=$('lv-modal');if(m)m.remove()};
 const when=t=>{const d=new Date(t),n=new Date();const time=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});return d.toDateString()===n.toDateString()?'Today, '+time:d.toLocaleDateString([],{month:'short',day:'numeric',...(d.getFullYear()!==n.getFullYear()?{year:'numeric'}:{})})+', '+time};
 
 function share(){
   if(L.on){linkDialog();return}
   const{m,b,f}=dialog('Edit together');
-  const p=el('p');p.append('This makes a shared, live copy of ',el('b','',App.proj.name||'this timeline'),'. Everyone with the link can edit it at the same time or whenever suits them, and all changes land in one place.');
-  const u=el('ul');for(const t of['Your own version here stays as it is and is not connected to the shared one.','It is encrypted before it leaves this computer. The key is in the link, so the server can\'t read your timeline, but anyone you give the link to can open and change it.','It is removed after 90 days with nobody opening it. You can save a copy at any time.'])u.append(el('li','',t));
+  const p=el('p');p.append('This makes a live version of ',el('b','',App.proj.name||'this timeline'),' for the team to work from. Everyone with the link sees the same thing and can edit it, together or at different times.');
+  const u=el('ul');for(const t of['You get one link for people who can edit and another for people who can only look.','The version you have open now stays on this computer as it is, not connected to the live one.','It is encrypted before it leaves this computer. The key is in the links, so the server can\'t read your timeline, but anyone who has a link can.','It stays until a year has passed with nobody opening it. Earlier versions are kept, and you can save a copy at any time.'])u.append(el('li','',t));
   b.append(p,u);
-  const old=rooms();
-  if(old.length){b.append(el('div','lv-h lv-h2','Shared timelines opened in this browser'));const list=el('div','lv-list');for(const r of old){const a=el('a','lv-item');a.href=linkOf(r.room,r.key);a.onclick=e=>{e.preventDefault();location.hash='#live='+r.room+','+r.key};a.append(el('span','',r.name||'Untitled'),el('em','',when(r.at)));list.append(a)}b.append(list)}
   const err=el('div','lv-err');b.append(err);
-  const go=btn('btn btn-primary','Create shared timeline',async()=>{
+  const go=btn('btn btn-primary','Make it live',async()=>{
     go.disabled=true;m.busy=true;go.textContent='Encrypting and sharing…';err.textContent='';
     try{await create();closeDialog();linkDialog(true)}
     catch(e){m.busy=false;go.disabled=false;go.textContent='Try again';L.on=false;
@@ -571,56 +647,159 @@ async function create(){
   const room=LiveCrypto.token(16),key=LiveCrypto.token(32),admin=LiveCrypto.token(32);
   const model=new LiveModel(),view=(()=>{const keep=App.proj;App.proj=copy;try{return personalView()}finally{App.proj=keep}})();
   model.seed(copy,view);
-  await begin(room,key,model);
-  try{await L.conn.create(admin)}catch(e){L.conn.destroy();throw e}
+  await begin(room,key,model,{admin});madeBy();
+  try{await L.conn.create(admin)}catch(e){L.conn.destroy();L.conn=null;throw e}
   hookApp();
   App.proj=copy;App.sel=[];App.undoStack=[];App.redoStack=[];App.closePanel();
   history.replaceState(null,'',location.pathname+'#live='+room+','+key);App._liveLink=location.hash;
-  L.conn.connect();rememberRoom({name:copy.name,admin,mine:true});buildBar();App.sched();
+  L.own=true;L.conn.connect();rememberRoom({name:copy.name,admin,mine:true});buildBar();App.sched();
 }
-async function copyLink(b){
-  const url=linkOf(L.room,L.key);
-  try{await navigator.clipboard.writeText(url);b.textContent='Copied';setTimeout(()=>{b.textContent='Copy link'},1800)}
-  catch(e){const i=$('lv-url');i&&i.select();App.toast('Press Ctrl+C to copy the link','info',4000)}
+async function copyText(b,url,box){
+  const t=b.textContent;
+  try{await navigator.clipboard.writeText(url);b.textContent='Copied';setTimeout(()=>{b.textContent=t},1800)}
+  catch(e){box&&box.select();App.toast('Press Ctrl+C to copy the link','info',4000)}
 }
+function linkRow(id,url,label){
+  const row=el('div','lv-link'),i=el('input','form-input');i.id=id;i.readOnly=true;i.value=url;i.onfocus=()=>i.select();i.setAttribute('aria-label',label);
+  const c=btn('btn btn-primary','Copy link',()=>copyText(c,url,i));row.append(i,c);return row;
+}
+const longDate=t=>new Date(t).toLocaleDateString([],{month:'long',day:'numeric',year:'numeric'});
 function linkDialog(fresh){
-  if(!L.on)return;
-  const{b,f}=dialog(fresh?'Your shared timeline is live':'Edit together');
-  const row=el('div','lv-link'),i=el('input','form-input');i.id='lv-url';i.readOnly=true;i.value=linkOf(L.room,L.key);i.onfocus=()=>i.select();i.setAttribute('aria-label','Link for editing together');const cp=btn('btn btn-primary','Copy link',()=>copyLink(cp));row.append(i,cp);
-  b.append(el('p','',fresh?'Send this link to the people who should edit with you. Keep it yourself too: without it nobody can open the timeline.':'Anyone with this link can open and edit this timeline. Share it only with people who should.'),row);
-  const l=others();b.append(el('div','lv-h lv-h2',l.length?'Here now':'Nobody else is here right now'));
-  if(l.length){const list=el('div','lv-list');for(const p of l){const r=el('div','lv-item');r.append(badge({name:p.n,color:p.c}),el('span','',p.n));list.append(r)}b.append(list)}
+  if(fresh)ls.set('tls3_live_fresh','');
+  if(!L.on||!L.crypt||!L.started&&!fresh)return;
+  const{b,f}=dialog(fresh==='new'?'New links are ready':fresh?'Your timeline is live':L.view?'Live timeline, view only':'Share this live timeline');
+  const by=maker();
+  if(!L.view){
+    b.append(el('div','lv-h','People who can edit'),el('p','','Anyone with this link can open and change the timeline.'),linkRow('lv-url',editLink(),'Link for editing'));
+  }else b.append(el('p','','You see changes as they happen, but you can\'t make any. To edit, ask '+(by||'the person who shared it')+' for the edit link.'));
+  if(L.view||L.viewOn||fresh)b.append(el('div','lv-h'+(L.view?'':' lv-h3'),'People who can only look'),el('p','','They see changes as they happen. They can\'t change anything or open earlier versions.'),linkRow('lv-vurl',viewLink(),'View-only link'));
+  else if(!L.own)b.append(el('div','lv-note','A view-only link shows here once '+(by||'the owner')+' has opened the timeline again.'));
+  const l=others(),v=watchers();
+  if(!fresh){b.append(el('div','lv-h lv-h2',l.length||v.length?'Here now':'Nobody else is here right now'));
+    if(l.length||v.length){const list=el('div','lv-list');for(const[p,w]of[...l.map(p=>[p,0]),...v.map(p=>[p,1])]){const q=el('div','lv-item');q.append(badge({name:p.n,color:p.c}),el('span','',p.n));if(w)q.append(el('em','','looking'));list.append(q)}b.append(list)}}
+  if(L.own){
+    const o=el('div','lv-own');o.append(el('b','','You own this timeline'),el('p','',fresh?'This browser remembers that. Save your private owner link too, so you can still manage it from another computer.':'Only you can replace its links or end it.'));
+    const q=el('div','lv-own-row');q.append(btn('lv-text','Owner link…',ownerDialog));
+    if(!fresh)q.append(btn('lv-text','Replace links…',replaceDialog),btn('lv-text lv-danger','End sharing…',endDialog));
+    o.append(q);b.append(o);
+  }else if(!L.view&&by)b.append(el('div','lv-note','Made by '+by+', who can also replace the links or end sharing.'));
+  if(L.until)b.append(el('div','lv-note','Kept until '+longDate(L.until)+(L.until-Date.now()<100*864e5?'. Once it has been opened on a second day, that becomes a year after the last visit.':'. The date moves on whenever someone opens the timeline.')));
   const more=el('div','lv-more-row');
-  more.append(btn('lv-text','Earlier versions',histDialog),btn('lv-text','Save a copy',()=>{closeDialog();saveCopy()}),btn('lv-text','Send a copy instead',()=>{closeDialog();App.shareProject()}));
-  if(roomInfo().admin)more.append(btn('lv-text lv-danger','End sharing…',endDialog));
-  b.append(more);f.append(btn('btn btn-secondary','Done',closeDialog));if(fresh)cp.focus();
+  if(!L.view)more.append(btn('lv-text','Changes and earlier versions',histDialog));
+  more.append(btn('lv-text','Save a copy',()=>{closeDialog();saveCopy()}),btn('lv-text','Send a copy instead',()=>{closeDialog();App.shareProject()}));
+  b.append(more);f.append(btn('btn btn-secondary','Done',closeDialog));if(fresh)b.querySelector('.lv-link .btn').focus();
+}
+function ownerDialog(){
+  const{b,f}=dialog('Your private owner link');
+  b.append(el('p','','Open this link on another computer and that browser becomes an owner too. Keep it where only you can see it, such as a password manager. Don\'t send it to the team.'),linkRow('lv-ourl',ownerLink(),'Private owner link'));
+  const u=el('ul');for(const t of['If this browser\'s data is cleared and you don\'t have this link, the timeline keeps working for everyone, but nobody can replace its links or end it any more.','If someone else gets this link, they can do everything you can, including ending the timeline. Replacing the links makes theirs useless, as long as you do it first.'])u.append(el('li','',t));
+  b.append(u);f.append(btn('btn btn-secondary','Back',()=>linkDialog()));
+}
+function replaceDialog(){
+  const{m,b,f}=dialog('Replace all links?');
+  b.append(el('p','','Do this when a link has reached someone it shouldn\'t. The edit, view-only and owner links handed out so far stop working for good, and everyone who has the timeline open is disconnected.'));
+  const u=el('ul');for(const t of['The timeline, its changes and its earlier versions stay.','You get new links to send to the people who should still have it.','What someone has already seen or saved can\'t be taken back.'])u.append(el('li','',t));b.append(u);
+  const err=el('div','lv-err');b.append(err);
+  const go=btn('btn btn-danger','Replace all links',async()=>{
+    if(!L.conn.live){err.textContent='You\'re offline. This needs a connection.';return}
+    go.disabled=true;m.busy=true;go.textContent='Making new links…';err.textContent='';
+    try{
+      pushNow('me');await L.feed.flush();
+      const key=LiveCrypto.token(32),admin=LiveCrypto.token(32),next=await LiveCrypto.open(L.room,key);
+      await L.conn.replaceLinks(next,admin);
+      L.key=key;rememberRoom({admin,mine:true,name:App.proj.name});ls.set('tls3_live_fresh',L.room);
+      history.replaceState(null,'',location.pathname+'#live='+L.room+','+key);location.reload();
+    }catch(e){m.busy=false;go.disabled=false;go.textContent='Try again';err.textContent=e.message==='busy'?'People are editing without a pause right now, so this couldn\'t finish. Try again in a moment.':'That didn\'t go through, and the old links still work. Try again.'}
+  });
+  f.append(btn('btn btn-secondary','Cancel',()=>linkDialog()),go);
 }
 function endDialog(){
   const{b,f}=dialog('End sharing?');
-  b.append(el('p','','This deletes the shared timeline for everyone, and the link stops working. It can\'t be undone. Save a copy first if you want to keep it.'));
+  b.append(el('p','','This deletes the live timeline and its earlier versions for everyone, and all links stop working. It can\'t be undone. Save a copy first if you want to keep it.'));
   const err=el('div','lv-err');b.append(err);
-  const go=btn('btn btn-danger','End sharing for everyone',async()=>{go.disabled=true;try{const s=await LiveLink.end(RELAY,L.room,roomInfo().admin);if(s!==204&&s!==404)throw 0;closeDialog()}catch(e){go.disabled=false;err.textContent='That didn\'t go through. Try again.'}});
+  const go=btn('btn btn-danger','End sharing for everyone',async()=>{go.disabled=true;try{const s=await LiveLink.end(RELAY,L.room,L.conn.who.admin);if(s!==204&&s!==404)throw 0;closeDialog()}catch(e){go.disabled=false;err.textContent='That didn\'t go through. Try again.'}});
   f.append(btn('btn btn-secondary','Save a copy',saveCopy),btn('btn btn-secondary','Keep sharing',closeDialog),go);
 }
+
+/* ── Changes and earlier versions ────────────────────────────────────── */
+const niceVal=v=>{if(v==='')return'none';if(/^\d{4}-\d\d-\d\d$/.test(v))return U.fmt(v,+v.slice(0,4)===new Date().getFullYear()?'MMM D':'MMM D, YYYY');return v.length>60?v.slice(0,58)+'…':v};
+/* One change as a sentence. Everything goes in as text, never as HTML. */
+function sentence(e,who){
+  const s=el('span','lv-say'),name=e.c==='meta'?'the timeline':e.x||'an unnamed '+({items:'item',lanes:'swimlane',subs:'sub-lane'}[e.c]);
+  const kind={lanes:'swimlane ',subs:'sub-lane '}[e.c]||'',put=(...a)=>s.append(...a);
+  if(who)put(el('b','',who),' ');
+  const w=who?x=>x:x=>x[0].toUpperCase()+x.slice(1);
+  if(e.a==='back'){put(w('went back to the version from '),el('b','',when(+e.x||0)));return s}
+  if(e.a==='add'||e.a==='del'){put(w(e.a==='add'?'added ':'deleted ')+(e.x?kind:''),el('b','',name));if(e.f[0]&&e.f[0][2])put(e.a==='add'?' on '+niceVal(e.f[0][2]):' ('+niceVal(e.f[0][2])+')');return s}
+  put(w('changed ')+(e.x?kind:''),el('b','',name));
+  if(e.a==='many'){put(' and '+e.k+' more');return s}
+  e.f.forEach((q,i)=>{put(i?', ':': ',q[0]);if(q.length>1)put(' ',el('i','',niceVal(q[1])),' → ',el('i','',niceVal(q[2])))});
+  return s;
+}
 function histDialog(){
-  const{b,f}=dialog('Earlier versions');
-  const list=el('div','lv-list');b.append(el('p','','Saved automatically about once an hour while people are editing. Restoring one replaces the timeline for everyone, and you can undo it.'),list);
-  L.hist=null;L.histCb=()=>{
-    list.textContent='';if(!L.hist.length)list.append(el('div','lv-note','None yet. The first one appears after about an hour of use.'));
-    for(const v of L.hist){const r=el('div','lv-item');const go=btn('lv-text','Restore',()=>{go.textContent='Click again to restore';go.onclick=async()=>{go.disabled=true;try{await restore(+v.id);closeDialog();App.toast('Restored the version from '+when(v.at),'success',4000)}catch(e){go.disabled=false;go.textContent='Couldn\'t load it. Try again'}}});r.append(el('span','',when(+v.at)),go);list.append(r)}
-  };
-  list.append(el('div','lv-note',L.conn.live?'Loading…':'You\'re offline. Earlier versions need a connection.'));L.conn.askVersions();
+  if(L.view||!L.started)return;
+  if(L.look)leaveLook();
+  const{m,b,f}=dialog('Changes and earlier versions');m.querySelector('.modal-content').style.width='620px';
+  b.append(el('p','','Everyone always sees the latest version. This is here for when you want to know what changed, or go back.'));
+  const feed=el('div','lv-list lv-feed'),vers=el('div','lv-list lv-vers');
+  b.append(el('div','lv-h lv-h2','Recent changes'),feed,el('div','lv-h lv-h2','Earlier versions'),el('div','lv-note lv-note0','Kept about once an hour while people edit, then one a day and one a week.'),vers);
+  feed.append(el('div','lv-note','Loading…'));vers.append(el('div','lv-note','Loading…'));
+  pushNow('me');
+  L.feed.read().then(l=>{
+    feed.textContent='';if(!l.length)feed.append(el('div','lv-note','None yet. Changes made from now on show up here.'));
+    for(const e of l){const r=el('div','lv-item lv-chg');r.append(sentence(e,e.u===myId()?'You':e.n),el('em','',ago(e.t)));feed.append(r)}
+  });
+  L.conn.versions().then(l=>{
+    vers.textContent='';if(!l.length)vers.append(el('div','lv-note','None yet. The first one appears after about an hour of use.'));
+    for(const v of l)vers.append(versionRow(v));
+  }).catch(()=>{vers.textContent='';vers.append(el('div','lv-note',L.conn.live?'Couldn\'t load them. Close this and try again.':'You\'re offline. Earlier versions need a connection.'))});
   f.append(btn('btn btn-secondary','Close',closeDialog));
 }
-async function restore(id){
-  const u=await L.conn.getVersion(id),m=new LiveModel();Y.applyUpdate(m.doc,u,'net');if(m.isEmpty())throw new Error('empty');
-  const old=m.build(newProj());App.snap();const p=App.proj,open={};
+const versionModel=async v=>{const m=new LiveModel();Y.applyUpdate(m.doc,await L.conn.getVersion(v.id),'net');if(m.isEmpty()||m.format()>C.LIVE_FORMAT)throw new Error('empty');m.readOnly=true;const p=m.build(newProj());return{m,p}};
+function versionRow(v){
+  const box=el('div','lv-ver'),r=el('div','lv-item'),out=el('div','lv-diff hidden');
+  const busy=(b,fn)=>async()=>{const t=b.textContent;b.disabled=true;b.textContent='Loading…';try{await fn();b.textContent=t}catch(e){b.textContent='Didn\'t load, try again'}b.disabled=false};
+  const what=btn('lv-text','What changed since');what.onclick=busy(what,async()=>{
+    if(!out.classList.contains('hidden')){out.classList.add('hidden');return}
+    const{m}=await versionModel(v),d=describe(m.shadow,L.model.shadow);m.doc.destroy();out.textContent='';
+    for(const e of d.list.slice(0,60))out.append(sentence({...e,f:e.f||[]}));
+    if(d.list.length>60)out.append(el('span','lv-note','…and '+(d.list.length-60)+' more'));
+    if(d.look)out.append(el('span','lv-note',(d.list.length?'Also ':'')+d.look+(d.look===1?' change':' changes')+' to colors, sizes or layout'));
+    if(!d.list.length&&!d.look)out.append(el('span','lv-note','Nothing. It is the same as now.'));
+    out.classList.remove('hidden');
+  });
+  const open=btn('lv-text','Look at it');open.onclick=busy(open,async()=>{const x=await versionModel(v);closeDialog();enterLook(v,x)});
+  r.append(el('span','',when(+v.at)),what,open);box.append(r,out);return box;
+}
+function enterLook(v,x){
+  pushNow('me');const view=personalView();App.closePanel();App.sel=[];App.slSel=[];
+  L.look={id:v.id,at:+v.at,model:x.m,back:view};L.cur=null;
+  applyView(x.p,view);App.proj=x.p;App.migrate();settle();App.applyTheme();App._renderEmptyPanel();
+  let b=$('lv-lookbar');if(b)b.remove();b=el('div','lv-bar lv-lookbar');b.id='lv-lookbar';
+  const go=btn('btn btn-primary','Go back to this version',()=>{
+    if(!b.sure){b.sure=true;go.textContent='Yes, for everyone';return}
+    const{model,at}=L.look;leaveLook();restore(model,at);App.toast('Now showing the version from '+when(at)+'. Undo brings the other one back.','success',5000)});
+  b.append(el('b','','Version from '+when(+v.at)+'. '),el('span','','Only you see this. The live timeline carries on as it was.'),btn('btn btn-secondary','Back to live',leaveLook),btn('btn btn-secondary','Save a copy',saveCopy),go);
+  $('main-content').before(b);status();here(true);O.sched.call(App);drawCursors(true);
+}
+function leaveLook(){
+  if(!L.look)return;const v=personalView();L.look=null;L.base=null;const b=$('lv-lookbar');if(b)b.remove();
+  App.closePanel();App.sel=[];App.slSel=[];App.proj=L.model.proj;
+  for(const k of['zoom','timescale','headerLayers'])App.proj[k]=v[k];
+  App.applyTheme();App._renderEmptyPanel();status();takeIn(false);O.sched.call(App);here(true);
+}
+/* Everyone's timeline becomes that version again. One undo step. */
+function restore(m,at){
+  const old=m.proj;App.snap();const p=App.proj,open={};
   for(const l of p.swimlanes){open[l.id]=l.collapsed;for(const s of l.subSwimlanes||[])open[s.id]=s.collapsed}
   for(const l of old.swimlanes){if(open[l.id])l.collapsed=open[l.id];for(const s of l.subSwimlanes||[])if(open[s.id])s.collapsed=open[s.id]}
   for(const k in m.shadow.meta)p[k]=old[k];
   p.swimlanes.splice(0,p.swimlanes.length,...old.swimlanes);p.items.splice(0,p.items.length,...old.items);p.views=old.views;p.people={...(p.people||{}),...old.people};
-  App.sel=[];App.closePanel();App.migrate();App.applyTheme();pushNow('me');App.sched();
+  App.sel=[];App.closePanel();App.migrate();App.applyTheme();
+  L.quiet=true;const did=pushNow('me');L.quiet=false;
+  if(did){stampLast();L.feed.note({a:'back',c:'meta',id:'',x:String(at),f:[]})}
+  App.sched();
 }
 
-window.TLSLive={open,share,_L:L,_test:{pushNow,pullNow,ownersShown,spot,initials}};
+window.TLSLive={open,share,_L:L,_test:{pushNow,pullNow,ownersShown,spot,initials,deny,versionModel,enterLook,leaveLook,restore,links:()=>({edit:editLink(),view:viewLink(),owner:L.own?ownerLink():''})}};
 })();

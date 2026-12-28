@@ -870,7 +870,7 @@ const App={
     try{
       const h=location.hash;
       /* Live co-editing link: start blank, never touch this browser's own project (see LiveLoader) */
-      if(h.startsWith('#live=')){this._shareMode=true;this._liveLink=h;this.proj=newProj();return true}
+      if(/^#(live|view|own)=/.test(h)){this._shareMode=true;this._liveLink=h;this.proj=newProj();return true}
       if(!h.startsWith('#p='))return false;
       const raw=h.slice(3);
       const json=await this._decompress(raw);
@@ -2294,7 +2294,7 @@ const App={
       if(_cw)_cw.onclick=e=>{e.preventDefault();e.stopPropagation();this.$.file_dropdown.classList.add('hidden');this.showHelp();setTimeout(()=>{const s=document.getElementById('help-chrome-section');if(s)s.scrollIntoView({behavior:'smooth',block:'start'})},100)};
     }
     on('btn-file-menu',()=>{
-      this.closeAllDD();
+      this.closeAllDD();LiveLoader.list();
       this.$.file_dropdown.classList.toggle('hidden');this.posDD(this.$.file_dropdown)
     });
     on('btn-open-recent',e=>{if(this._hasFS){e.stopPropagation();this._toggleMRU()}else{this.$.file_dropdown.classList.add('hidden');this.openFile()}});
@@ -7988,7 +7988,44 @@ const LiveLoader={
     const h=m.querySelector('h2');if(h)h.textContent='Send a copy';
     const p=m.querySelector('.modal-body p');
     if(p&&p.lastChild)p.lastChild.textContent=' as it is right now. Their changes stay in their copy and never come back to you. To work on one timeline together, use File > Edit together.';
-    window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#live=')&&location.hash!==App._liveLink)location.reload()});
+    window.addEventListener('hashchange',()=>{if(/^#(live|view|own)=/.test(location.hash)&&location.hash!==App._liveLink)location.reload()});
+    this.warn();
+  },
+  /* Live timelines this browser has made or opened. The list is only in this browser (tls3_live_rooms);
+     for the ones made here it also holds what proves it, so removing one asks first. */
+  rooms(){try{const l=JSON.parse(localStorage.getItem('tls3_live_rooms'));return Array.isArray(l)?l.filter(r=>r&&/^[\w-]{22}$/.test(r.room)&&/^[\w-]{43}$/.test(r.key||r.vkey)):[]}catch(e){return[]}},
+  link(r){return location.origin+location.pathname+(r.key?'#live=':'#view=')+r.room+','+(r.key||r.vkey)},
+  day(t){const d=new Date(t);return d.toLocaleDateString([],{month:'short',day:'numeric',...(d.getFullYear()!==new Date().getFullYear()?{year:'numeric'}:{})})},
+  soon(r){return typeof r.until==='number'&&r.until-Date.now()<30*864e5},
+  list(){
+    const sec=document.getElementById('live-section');if(!sec)return;
+    const all=this.available()?this.rooms():[],cur=(/^#(?:live|view)=([\w-]{22}),/.exec(this.cur||App._liveLink||'')||[])[1];
+    sec.textContent='';sec.classList.toggle('hidden',!all.length);if(!all.length)return;
+    const add=(p,tag,cls,text)=>{const e=document.createElement(tag);e.className=cls;if(text!=null)e.textContent=text;p.append(e);return e};
+    add(sec,'div','live-sep');add(sec,'div','dd-section-label live-lbl','Live timelines');
+    const box=add(sec,'div','mru-list');
+    for(const r of all){
+      const row=add(box,'a','mru-entry live-entry'+(r.room===cur?' mru-current':''));row.href=this.link(r);row.target='_blank';row.rel='noopener';
+      add(row,'i','live-dot'+(r.key?'':' live-look'));add(row,'span','mru-name',r.name||'Untitled');
+      if(this.soon(r))add(row,'span','live-role live-soon',r.until>Date.now()?'Until '+this.day(r.until):'Expired?');
+      add(row,'span','live-role',r.room===cur?'Open now':!r.key?'View only':r.admin?'Yours':'Can edit');
+      const x=add(row,'span','mru-remove','\u00d7');x.dataset.tooltip='Remove from this list';
+      row.dataset.tooltip=U.esc((r.admin?'You made this live timeline.':r.key?'A live timeline you can edit.':'A live timeline you can look at.')+' Last opened here '+this.day(r.at||Date.now())+'.'+(this.soon(r)?' It is removed soon unless someone opens it.':'')+' Opens in its own tab.');
+      row.onclick=e=>{
+        if(e.target===x){e.preventDefault();e.stopPropagation();
+          if(r.admin&&!confirm('"'+(r.name||'Untitled')+'" is yours. If you remove it here and haven\'t saved its owner link, you can no longer replace its links or end it. The timeline itself stays.\n\nRemove it from this list?'))return;
+          App.hideTT();try{localStorage.setItem('tls3_live_rooms',JSON.stringify(this.rooms().filter(q=>q.room!==r.room)))}catch(err){}this.list();return}
+        App.$.file_dropdown.classList.add('hidden');if(r.room===cur){e.preventDefault();App.toast('That is the one you have open','info')}
+      };
+    }
+  },
+  /* A live timeline nobody opens for a year is removed. Say so in the last month, at most once a week. */
+  warn(){
+    try{
+      const l=this.rooms().filter(r=>this.soon(r)&&r.until>Date.now());if(!l.length||App._liveLink)return;
+      if(Date.now()-(+localStorage.getItem('tls3_live_warned')||0)<7*864e5)return;
+      setTimeout(()=>{try{localStorage.setItem('tls3_live_warned',String(Date.now()))}catch(e){}App.toast('The live timeline "'+(l[0].name||'Untitled')+'" will be removed on '+this.day(l[0].until)+' unless someone opens it'+(l.length>1?', and '+(l.length-1)+' more soon':'')+'. You\'ll find it in the File menu.','info',12000)},1500);
+    }catch(e){}
   },
   load(){
     if(!this._p){

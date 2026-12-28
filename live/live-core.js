@@ -10,6 +10,9 @@
  *               the same item both keep their change; for the same field, the
  *               later one wins, everywhere the same.
  *   LiveCrypto  AES-256-GCM. The key is in the part of the link after "#".
+ *               edit link  #live=room,E      E opens everything below
+ *               view link  #view=room,C      C = one-way from E: reads the timeline only
+ *               owner link #own=room,E.A     E plus the owner's secret A
  *   LiveLink    the WebSocket to the relay (worker-live/): reconnects, resends
  *               what was not confirmed, and keeps unsent work in IndexedDB.
  */
@@ -99,7 +102,8 @@ class LiveModel{
       const d=this.dirty[c]||(this.dirty[c]=new Set());
       for(const e of evs){if(e.path.length)d.add(e.path[0]);else for(const k of e.changes.keys.keys())d.add(k)}
     });
-    this.um=null;
+    this.feed=this.doc.getMap('feed');   // who changed what, sealed for editors (see LiveFeed)
+    this.um=null;this.readOnly=false;this.onWrite=null;
   }
   startUndo(){
     this.um=new Y.UndoManager(Object.values(this.maps),{trackedOrigins:new Set(['me']),captureTimeout:1e12});
@@ -142,17 +146,19 @@ class LiveModel{
 
   /* Write what changed in App.proj since the last sync. origin 'me' can be undone; 'auto' is follow-up maths. */
   push(origin,skipMeta){
-    if(!this.proj)return false;
-    const S=this.flatten(this.proj),sh=this.shadow,ops=[];
+    if(!this.proj||this.readOnly)return false;
+    const S=this.flatten(this.proj),sh=this.shadow,ops=[],chg={};
+    const mark=(c,id)=>(chg[c]||(chg[c]=[])).push(id);
     if(skipMeta)S.meta=sh.meta;   // the Settings window previews its choices live; share them on Apply
-    for(const k in S.meta)if(!eq(S.meta[k],sh.meta[k]))ops.push(()=>this.maps.meta.set(k,S.meta[k]));
+    for(const k in S.meta)if(!eq(S.meta[k],sh.meta[k])){mark('meta',k);ops.push(()=>this.maps.meta.set(k,S.meta[k]))}
     for(const c in COLLS){
       const m=this.maps[c];
-      for(const id in sh[c])if(!(id in S[c]))ops.push(()=>{if(m.has(id))m.delete(id)});
+      for(const id in sh[c])if(!(id in S[c])){mark(c,id);ops.push(()=>{if(m.has(id))m.delete(id)})}
       for(const id in S[c]){
         const a=S[c][id],b=sh[c][id];
-        if(!b){ops.push(()=>{const y=new Y.Map();for(const k in a)y.set(k,a[k]);m.set(id,y)});continue}
+        if(!b){mark(c,id);ops.push(()=>{const y=new Y.Map();for(const k in a)y.set(k,a[k]);m.set(id,y)});continue}
         const ch=[];for(const k in a)if(!eq(a[k],b[k]))ch.push([k,a[k]]);for(const k in b)if(!(k in a))ch.push([k]);
+        if(ch.length)mark(c,id);
         if(ch.length)ops.push(()=>{const y=m.get(id);if(!(y instanceof Y.Map))return;for(const x of ch)if(x.length===2)y.set(x[0],x[1]);else y.delete(x[0])});
       }
     }
@@ -163,6 +169,7 @@ class LiveModel{
     this.doc.transact(()=>{for(const f of ops)f()},origin||'me');
     this.dirty=before;
     this.shadow=S;
+    if(this.onWrite)this.onWrite(sh,S,chg,origin||'me');
     return true;
   }
 
@@ -272,6 +279,13 @@ class LiveModel{
     this.proj=p;this.pull();
     return p;
   }
+  /* Does App.proj hold anything the shared document doesn't? (someone who can only look tried to edit) */
+  drifted(base){const S=this.flatten(this.proj);for(const c in S)if(!eq(S[c],base[c]))return true;return false}
+  /* Who changed something last, and when: one small record, for the label in the top bar */
+  last(){const v=this.maps.meta.get('_last');return v&&typeof v==='object'&&typeof v.t==='number'&&isFinite(v.t)?{u:ID(v.u),n:TEXT(40)(v.n),t:v.t}:null}
+  stamp(o){if(!this.readOnly)this.doc.transact(()=>this.maps.meta.set('_last',o),'stamp')}
+  /* A full copy without the text that undo is still holding on to */
+  export(){const d=new Y.Doc();Y.applyUpdate(d,Y.encodeStateAsUpdate(this.doc));const u=Y.encodeStateAsUpdate(d);d.destroy();return u}
   startView(){const v=this.maps.meta.get('_view');return v&&typeof v==='object'?v:{}}
 }
 const clone=v=>v&&typeof v==='object'?JSON.parse(JSON.stringify(v)):v;
@@ -296,6 +310,101 @@ function mergeDialog(base,mine,theirs){
   return mine;
 }
 
+/* ── What changed, in words ──────────────────────────────────────────── */
+/* Fields worth naming. Everything else (colors, sizes, rows, label places) counts as "look". */
+const SAY={
+  items:{name:'name',startDate:'start',endDate:'end',date:'date',swimlaneId:'lane',subSwimId:'sub-lane',owner:'owner',status:'status',progress:'progress',notes:'notes',links:'links',type:'type',hidden:'hidden'},
+  lanes:{name:'name',ownerId:'owner',links:'links'},subs:{name:'name',ownerId:'owner',laneId:'lane',links:'links'},
+  meta:{name:'name',owner:'owner',statusDefs:'statuses',holidays:'holidays',schedulingMode:'scheduling'},
+};
+const KIND={items:'',lanes:'swimlane',subs:'sub-lane',meta:''};
+const none=v=>v===undefined||v===null||v===''||v===false||(Array.isArray(v)&&!v.length);
+/* before, after: flattened timelines. chg: {items:[ids],…,meta:[keys]}, or left out to compare everything.
+   Returns {list:[{a:'add'|'del'|'edit',c,id,x:name,f:[[label,old,new]]}], look:number} */
+function describe(before,after,chg){
+  const list=[];let look=0;
+  const who=(S,id)=>id?(S.people[id]||{}).name||(before.people[id]||after.people[id]||{}).name||'someone':'';
+  const name=(c,id)=>id?((after[c][id]||before[c][id]||{}).name||'unnamed'):'';
+  const show=(S,c,k,v,rec)=>{
+    if(k==='swimlaneId'||k==='laneId')return name('lanes',v);if(k==='subSwimId')return name('subs',v);if(k==='ownerId')return who(S,v);
+    if(k==='status'){const d=((S.meta.statusDefs||[]).find(s=>s.id===v))||((after.meta.statusDefs||[]).find(s=>s.id===v));return d?d.name:''}
+    if(k==='progress')return v?v+'%':'0%';if(k==='notes'||k==='links'||k==='statusDefs'||k==='holidays')return null;
+    if(k==='hidden')return v?'hidden':'shown';if(k==='schedulingMode')return v==='scheduled'?'automatic':'manual';
+    return v==null?'':String(v);
+  };
+  for(const c of['items','lanes','subs']){
+    const ids=chg?chg[c]||[]:[...new Set([...Object.keys(before[c]),...Object.keys(after[c])])];
+    for(const id of ids){
+      const a=before[c][id],b=after[c][id];if(!a&&!b)continue;
+      if(!a||!b){const r=b||a;if(c==='subs'&&(chg?chg.lanes||[]:Object.keys({...before.lanes,...after.lanes})).includes(r.laneId)&&(!before.lanes[r.laneId]||!after.lanes[r.laneId]))continue;
+        const when=c==='items'?(r.type==='task'?r.startDate:r.date)||'':'';list.push({a:b?'add':'del',c,id,x:r.name||'',f:when?[['on','',when]]:[]});continue}
+      const f=[];let lk=false,deps=false;
+      for(const k of new Set([...Object.keys(a),...Object.keys(b)])){
+        const u=a[k],v=b[k];if(eq(u,v)||(none(u)&&none(v)))continue;
+        if(k.startsWith('dep:')){if(!u||!v||u.type!==v.type||u.lag!==v.lag)deps=true;continue}
+        const l=SAY[c][k];if(!l){if(k!=='_o'&&u!==undefined&&v!==undefined)lk=true;continue}
+        if(k==='progress'&&!u&&!v)continue;
+        if((k==='date'&&b.type==='task')||((k==='startDate'||k==='endDate')&&b.type!=='task'))continue;
+        const o=show(before,c,k,u,a),n=show(after,c,k,v,b);if(o!==null&&o===n)continue;
+        f.push(o===null?[l]:[l,o,n]);
+      }
+      if(deps)f.push(['dependencies']);
+      if(f.length)list.push({a:'edit',c,id,x:b.name||a.name||'',f});else if(lk)look++;
+    }
+  }
+  const mf=[];for(const k of chg?chg.meta||[]:new Set([...Object.keys(before.meta),...Object.keys(after.meta)])){
+    const u=before.meta[k],v=after.meta[k];if(eq(u,v)||(none(u)&&none(v)))continue;
+    const l=SAY.meta[k];if(!l){if(u!==undefined&&v!==undefined&&k!=='timelineStart'&&k!=='timelineEnd'&&k!=='version')look++;continue}
+    const o=show(before,'meta',k,u),n=show(after,'meta',k,v);mf.push(o===null?[l]:[l,o,n]);
+  }
+  if(mf.length)list.push({a:'edit',c:'meta',id:'meta',x:'',f:mf});
+  return{list,look};
+}
+const cleanEntry=e=>{
+  if(!e||typeof e!=='object'||typeof e.t!=='number'||!isFinite(e.t))return null;
+  const T=TEXT(120),a=ONE(['add','del','edit','many','back'],'edit')(e.a);
+  return{t:e.t,u:ID(e.u),n:T(e.n).slice(0,40)||'Someone',a,c:ONE(['items','lanes','subs','meta'],'items')(e.c),id:ID(e.id),x:T(e.x),k:NUM(0,1e5,0)(e.k),
+    f:Array.isArray(e.f)?e.f.slice(0,12).filter(Array.isArray).map(q=>q.length>1?[T(q[0]),T(q[1]),T(q[2])]:[T(q[0])]):[]};
+};
+/* Recent changes: one sealed record per person and thing, updated while they keep working on it.
+   Sealed with a key the view-only link can't produce, so only editors can read it. */
+class LiveFeed{
+  constructor(model,crypt,me){Object.assign(this,{m:model,c:crypt,me});this.open=new Map();this.todo=new Set();this.q=Promise.resolve()}
+  static get MAX(){return 120}
+  add(before,after,chg,first){
+    const d=describe(before,after,chg),now=Date.now();if(!d.list.length)return;
+    if(d.list.length>6){const e=d.list.find(x=>x.id===first)||d.list[0];this._put('many',{a:'many',c:e.c,id:e.id,x:e.x,k:d.list.length-1,f:[]},now,false);return}
+    for(const e of d.list)this._put(e.c+'/'+e.id,e,now,true);
+  }
+  note(o){this._put('n'+Math.random(),o,Date.now(),false)}
+  _put(id,e,now,join){
+    let h=join?this.open.get(id):null;if(h&&now-h.e.t>6e5)h=null;
+    if(h){
+      const o=h.e;
+      if(e.a==='del'){if(o.a==='add'){this._drop(id,h);return}o.a='del';o.f=e.f}
+      else if(e.a==='add'){if(o.a==='del'){this._drop(id,h);return}o.a='add';o.f=e.f}
+      else if(o.a==='add'){const w=e.f.find(q=>q[0]==='start'||q[0]==='date');if(w)o.f=[['on','',w[2]]]}
+      else for(const q of e.f){const p=o.f.find(x=>x[0]===q[0]);if(!p)o.f.push(q);else if(q.length>1){p[2]=q[2];if(p[1]===p[2])o.f=o.f.filter(x=>x!==p)}}
+      o.x=e.x;o.t=now;if(!o.f.length&&o.a==='edit'){this._drop(id,h);return}
+    }else{h={k:now.toString(36).padStart(9,'0')+'.'+LiveCrypto.token(4),e:{...e,f:e.f.map(q=>[...q]),t:now}};if(join)this.open.set(id,h)}
+    this.todo.add(h);clearTimeout(this._t);this._t=setTimeout(()=>this.flush(),2500);
+  }
+  _drop(id,h){this.open.delete(id);this.todo.delete(h);if(this.m.feed.has(h.k))this.m.doc.transact(()=>this.m.feed.delete(h.k),'stamp')}
+  flush(){
+    clearTimeout(this._t);if(!this.todo.size)return this.q;
+    const l=[...this.todo];this.todo.clear();const p=this.me();
+    return this.q=this.q.then(async()=>{
+      const out=[];for(const h of l)out.push([h.k,await this.c.sealHist(te.encode(JSON.stringify({...h.e,u:p.id,n:p.name})))]);
+      this.m.doc.transact(()=>{const f=this.m.feed;for(const[k,v]of out)f.set(k,v);if(f.size>LiveFeed.MAX+20)for(const k of[...f.keys()].sort().slice(0,f.size-LiveFeed.MAX))f.delete(k)},'stamp');
+    }).catch(()=>{});
+  }
+  async read(){
+    await this.flush();const out=[];
+    for(const[k,v]of[...this.m.feed.entries()].sort((a,b)=>a[0]<b[0]?1:-1).slice(0,300)){if(!(v instanceof Uint8Array)||v.byteLength>8000)continue;try{const e=cleanEntry(JSON.parse(td.decode(await this.c.unsealHist(v))));if(e)out.push(e)}catch(e){}}
+    return out.sort((a,b)=>b.t-a.t);
+  }
+}
+
 /* ── Encryption ──────────────────────────────────────────────────────── */
 const b64u=b=>{let s='';const u=new Uint8Array(b);for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
 const unb64u=s=>{const b=atob(s.replace(/-/g,'+').replace(/_/g,'/')),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u};
@@ -312,18 +421,25 @@ class LiveCrypto{
   static token(n){for(;;){const t=b64u(this.random(n));if(/[A-Za-z0-9]$/.test(t))return t}}
   static async sha(text){return b64u(await crypto.subtle.digest('SHA-256',te.encode(text)))}
   static parse(hash){
-    const m=/^#live=([^,]*),?(.*)$/.exec(hash||'');if(!m)return null;
-    const room=m[1],key=(m[2]||'').replace(/[^A-Za-z0-9_-].*$/,'');
-    return{room,key,ok:/^[A-Za-z0-9_-]{22}$/.test(room)&&/^[A-Za-z0-9_-]{43}$/.test(key)};
+    const m=/^#(live|view|own)=([^,]*),?(.*)$/.exec(hash||'');if(!m)return null;
+    const cut=s=>(s||'').replace(/[^A-Za-z0-9_-].*$/,''),T=/^[A-Za-z0-9_-]{43}$/,room=m[2],[k,a]=(m[3]||'').split('.'),key=cut(k);
+    const o={kind:{live:'edit',view:'view',own:'own'}[m[1]],room,key,ok:/^[A-Za-z0-9_-]{22}$/.test(room)&&T.test(key)};
+    if(o.kind==='own'){o.admin=cut(a);o.ok=o.ok&&T.test(o.admin)}
+    return o;
   }
-  static async open(room,key){
+  /* key: what the link holds. view: it is the view-only link's key. */
+  static async open(room,key,view){
     const c=new LiveCrypto();c.room=room;
-    const base=await crypto.subtle.importKey('raw',unb64u(key),'HKDF',false,['deriveBits','deriveKey']);
-    const hk=i=>({name:'HKDF',hash:'SHA-256',salt:te.encode('timeline-studio-live/'+room),info:te.encode(i)});
-    c.key=await crypto.subtle.deriveKey(hk('content'),base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-    c.auth=b64u(await crypto.subtle.deriveBits(hk('access'),base,256));
+    const from=async raw=>{const b=await crypto.subtle.importKey('raw',raw,'HKDF',false,['deriveBits']);return i=>crypto.subtle.deriveBits({name:'HKDF',hash:'SHA-256',salt:te.encode('timeline-studio-live/'+room),info:te.encode(i)},b,256)};
+    const aes=raw=>crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
+    let content=unb64u(key);
+    if(!view){const E=await from(content);content=await E('content');c.auth=b64u(await E('access'));c.hist=await aes(await E('history'))}
+    c.key=await aes(content);c.viewKey=b64u(content);
+    c.viewAuth=b64u(await(await from(content))('view access'));if(view)c.auth=c.viewAuth;
     return c;
   }
+  async sealHist(u8){const iv=LiveCrypto.random(12),ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},this.hist,u8),o=new Uint8Array(12+ct.byteLength);o.set(iv);o.set(new Uint8Array(ct),12);return o}
+  async unsealHist(u8){return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:u8.subarray(0,12)},this.hist,u8.subarray(12)))}
   /* kind keeps a stored message from being replayed as another type */
   async seal(kind,u8){
     let flag=0,data=u8;
@@ -380,9 +496,10 @@ const u32=(u8,o)=>new DataView(u8.buffer,u8.byteOffset).getUint32(o);
 const head=(type,nums,body)=>{const o=new Uint8Array(1+nums.length*4+body.byteLength),dv=new DataView(o.buffer);o[0]=type;nums.forEach((n,i)=>dv.setUint32(1+i*4,n>>>0));o.set(body,1+nums.length*4);return o};
 const FINAL={4003:'badlink',4004:'missing',4010:'ended'};
 class LiveLink{
-  /* on: {state(s), synced(first), presence(conn,obj), left(conn), join(conn), broken(why), versions(list)} */
-  constructor(relay,crypt,model,on){
-    Object.assign(this,{relay,c:crypt,m:model,on});
+  /* on: {state(s), synced(first), presence(conn,obj), left(conn), join(conn), broken(why), hello(h)}
+     who: {view: opened with the view-only link, admin: the owner's secret, if this browser has it} */
+  constructor(relay,crypt,model,on,who){
+    Object.assign(this,{relay,c:crypt,m:model,on,who:who||{}});this._want=new Map();
     this.ws=null;this.state='connecting';this.tries=0;this.seq=0;this.waiting=new Map();this.nextId=1;this.out=[];this.stored=[];
     this.inq=Promise.resolve();this.outq=Promise.resolve();this.everSynced=false;this.closed=false;this.gen=0;this.bad=0;
     this.m.doc.on('update',(u,origin)=>{if(origin==='net')return;this.out.push(u);this.stored.push(u);this._persist();this._pump()});
@@ -395,20 +512,45 @@ class LiveLink{
   setState(s){if(s!==this.state){this.state=s;this.on.state(s)}else this.on.state(s)}
   async create(admin,bits){
     const auth=await LiveCrypto.sha(this.c.auth);
-    const snap=await this.c.seal('snap',Y.encodeStateAsUpdate(this.m.doc));
+    const snap=await this.c.seal('snap',this.m.export());
     const pow=await proofOfWork(this.c.room,auth,bits||18);
-    const h=te.encode(JSON.stringify({auth,admin:await LiveCrypto.sha(admin),pow}));
-    const body=new Uint8Array(2+h.byteLength+snap.byteLength);body[0]=h.byteLength>>8;body[1]=h.byteLength&255;body.set(h,2);body.set(snap,2+h.byteLength);
-    const r=await fetch(this.relay+'/v1/room/'+this.c.room,{method:'POST',body,credentials:'omit',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/octet-stream'}});
-    if(r.status!==201)throw Object.assign(new Error('create '+r.status),{status:r.status});
-    this.stored=[];this.out=[];
+    const s=await this._call('POST',{auth,admin:await LiveCrypto.sha(admin),view:await LiveCrypto.sha(this.c.viewAuth),pow},[snap]);
+    if(s!==201)throw Object.assign(new Error('create '+s),{status:s});
+    this.stored=[];this.out=[];clearTimeout(this._pt);this._pt=null;await Store.del(this.c.room);
+  }
+  async _call(method,head,parts,admin){
+    const h=te.encode(JSON.stringify(head)),n=parts.reduce((a,p)=>a+p.byteLength,0),body=new Uint8Array(2+h.byteLength+n);
+    body[0]=h.byteLength>>8;body[1]=h.byteLength&255;body.set(h,2);let o=2+h.byteLength;for(const p of parts){body.set(p,o);o+=p.byteLength}
+    const r=await fetch(this.relay+'/v1/room/'+this.c.room,{method,body,credentials:'omit',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/octet-stream',...(admin?{'X-Live-Admin':admin}:{})}});
+    return r.status;
+  }
+  /* A timeline made before view-only links existed: its owner's browser switches them on */
+  async allowView(){return(await this._call('PUT',{op:'view',view:await LiveCrypto.sha(this.c.viewAuth)},[],this.who.admin))===204}
+  /* New keys for everything, so that every link handed out before stops working. Same timeline, same history. */
+  async replaceLinks(next,admin,feed){
+    for(let i=0;i<5;i++){
+      const t=Date.now();while(this.pending){this.flush();if(Date.now()-t>12000||!this.live)throw new Error('offline');await new Promise(r=>setTimeout(r,120))}
+      const list=await this.versions(),hist=[];
+      for(const v of list)hist.push([v.id,await next.seal('snap',await this.getVersion(v.id))]);
+      if(this.pending)continue;
+      const seq=this.seq,d=new Y.Doc();Y.applyUpdate(d,Y.encodeStateAsUpdate(this.m.doc));
+      const f=d.getMap('feed'),again=[];for(const[k,v]of f.entries()){try{again.push([k,await next.sealHist(await this.c.unsealHist(v))])}catch(e){again.push([k])}}
+      d.transact(()=>{for(const[k,v]of again)if(v)f.set(k,v);else f.delete(k)});
+      const cur=await next.seal('snap',Y.encodeStateAsUpdate(d));d.destroy();
+      this.moving=true;
+      const s=await this._call('PUT',{op:'rekey',auth:await LiveCrypto.sha(next.auth),view:await LiveCrypto.sha(next.viewAuth),admin:await LiveCrypto.sha(admin),seq,cur:cur.byteLength,hist:hist.map(([id,b])=>[id,b.byteLength])},[cur,...hist.map(h=>h[1])],this.who.admin).catch(e=>{this.moving=false;throw e});
+      if(s===204){this.closed=true;return}
+      this.moving=false;if(s!==409)throw Object.assign(new Error('replace '+s),{status:s});
+      await new Promise(r=>setTimeout(r,400+Math.random()*600));   // someone was just editing: take their change along
+    }
+    throw new Error('busy');
   }
   static async end(relay,room,admin){const r=await fetch(relay+'/v1/room/'+room,{method:'DELETE',credentials:'omit',referrerPolicy:'no-referrer',headers:{'X-Live-Admin':admin}});return r.status}
   connect(){
     if(this.closed)return;
     const g=++this.gen;clearTimeout(this._rt);
     this.setState(this.everSynced?'reconnecting':'connecting');
-    let ws;try{ws=new WebSocket(LiveLink.url(this.relay,this.c.room),['tls-live.v1','a.'+this.c.auth])}catch(e){this._retry();return}
+    let ws;try{ws=new WebSocket(LiveLink.url(this.relay,this.c.room),['tls-live.v1','a.'+this.c.auth,...(this.who.admin?['o.'+this.who.admin]:[])])}catch(e){this._retry();return}
     ws.binaryType='arraybuffer';this.ws=ws;this._pinged=0;this.inq=Promise.resolve();
     /* What the relay holds, rebuilt on every connect, to work out what it is missing */
     const srv=new Y.Doc();let synced=false;
@@ -425,7 +567,8 @@ class LiveLink{
     ws.onclose=ev=>{
       clearTimeout(slow);if(g!==this.gen)return;
       this.ws=null;this.waiting.clear();
-      if(FINAL[ev.code]){this.closed=true;this.setState('closed');this.on.broken(FINAL[ev.code]);return}
+      if(this.moving)return;
+      if(FINAL[ev.code]){this.closed=true;this.setState('closed');this.on.broken(ev.reason==='replaced'?'replaced':FINAL[ev.code]);return}
       if(ev.code===4013){this.closed=true;this.setState('closed');this.on.broken('toobig');return}
       this.lastCode=ev.code;this._retry();
     };
@@ -435,7 +578,7 @@ class LiveLink{
   _retry(){
     if(this.closed)return;this.tries++;
     this.setState(this.tries>1||this.everSynced?'offline':'connecting');
-    const base=this.lastCode===4029?8000:Math.min(15000,500*Math.pow(1.8,this.tries-1));
+    const base=this.lastCode===4029||this.lastCode===4008?8000:Math.min(15000,500*Math.pow(1.8,this.tries-1));
     this._rt=setTimeout(()=>this.connect(),base*(.7+Math.random()*.6));
   }
   async _in(u,srv,done){
@@ -451,10 +594,11 @@ class LiveLink{
     else if(t===6){
       Y.applyUpdate(this.m.doc,Y.encodeStateAsUpdate(srv),'net');
       const first=!this.everSynced;
-      if(first){const kept=await Store.get(this.c.room);if(kept&&kept.byteLength){try{Y.applyUpdate(this.m.doc,kept,'net');this.recovered=true}catch(e){}}}
+      if(first&&!this.who.view){const kept=await Store.get(this.c.room);if(kept&&kept.byteLength){try{Y.applyUpdate(this.m.doc,kept,'net');this.recovered=true}catch(e){}}}
       /* Anything here the relay lacks (offline edits, or edits it never confirmed) goes up now */
       this.stored=[];this.out=[];
-      if(!Y.equalSnapshots(Y.snapshot(this.m.doc),Y.snapshot(srv)))this.stored.push(Y.encodeStateAsUpdate(this.m.doc,Y.encodeStateVector(srv)));
+      if(this.who.view){/* nothing of ours can be missing there */}
+      else if(!Y.equalSnapshots(Y.snapshot(this.m.doc),Y.snapshot(srv)))this.stored.push(Y.encodeStateAsUpdate(this.m.doc,Y.encodeStateVector(srv)));
       else Store.del(this.c.room);
       srv._done=true;srv.destroy();
       this.everSynced=true;this.tries=0;this.lastCode=0;done();
@@ -462,12 +606,13 @@ class LiveLink{
       /* The state at the start of a visit is worth keeping as a version */
       if(this.rows>0&&(this.rows>=100||Date.now()-this.snapAt>36e5))this.compact();
     }
-    else if(t===7){this.waiting.delete(u32(u,1));const s=u32(u,5);if(s===this.seq+1)this.seq=s;else if(s>this.seq)this.seq=s;this.rows=u32(u,9);if(!this.pending)Store.del(this.c.room);this.on.state(this.state);if(this.rows>=150)this.compact()}
+    else if(t===7){this.waiting.delete(u32(u,1));const s=u32(u,5);if(s===this.seq+1)this.seq=s;else if(s>this.seq)this.seq=s;this.rows=u32(u,9);if(!this.pending)Store.del(this.c.room);this.on.state(this.state);if(this.rows>=150||(this.rows>=5&&Date.now()-this.snapAt>36e5))this.compact()}
     else if(t===8)this.on.join(u32(u,1));
     else if(t===9)this.on.left(u32(u,1));
-    else if(t===10)this.on.versions(JSON.parse(td.decode(u.subarray(1))));
-    else if(t===12){this.closed=true;this.gen++;try{this.ws&&this.ws.close()}catch(e){}this.ws=null;this.waiting.clear();this.setState('closed');this.on.broken('ended')}
-    else if(t===11&&this._want){const w=this._want;this._want=null;w(await this.c.unseal('snap',u.subarray(5)))}
+    else if(t===10&&this._list){const f=this._list;this._list=null;f(JSON.parse(td.decode(u.subarray(1))))}
+    else if((t===12||t===13)&&this.moving){/* our own doing */}
+    else if(t===12||t===13){this.closed=true;this.gen++;try{this.ws&&this.ws.close()}catch(e){}this.ws=null;this.waiting.clear();this.setState('closed');this.on.broken(t===13?'replaced':'ended')}
+    else if(t===11){const id=u32(u,1),w=this._want.get(id);this._want.delete(id);if(w)try{w.ok(await this.c.unseal('snap',u.subarray(5)))}catch(e){w.no(e)}}
   }
   get live(){return this.state==='live'&&this.ws&&this.ws.readyState===1}
   _send(make){this.outq=this.outq.then(async()=>{const g=this.gen;const f=await make();if(f&&g===this.gen&&this.ws&&this.ws.readyState===1)this.ws.send(f)}).catch(()=>{});return this.outq}
@@ -481,17 +626,17 @@ class LiveLink{
   _persist(){clearTimeout(this._pt);this._pt=setTimeout(()=>{if(this.pending)Store.put(this.c.room,Y.encodeStateAsUpdate(this.m.doc))},300)}
   sendPresence(o){if(this.live)this._send(async()=>head(5,[],await this.c.seal('here',te.encode(JSON.stringify(o)))))}
   compact(){
-    if(!this.live||this.pending||this._cp)return;this._cp=true;const seq=this.seq;
-    const u=Y.encodeStateAsUpdate(this.m.doc);
+    if(!this.live||this.pending||this._cp||this.who.view||this.moving)return;this._cp=true;const seq=this.seq;
+    const u=this.m.export();
     this._send(async()=>head(2,[seq],await this.c.seal('snap',u))).then(()=>{this._cp=false;this.rows=0;this.snapAt=Date.now()});
   }
-  askVersions(){if(this.live)this._send(async()=>new Uint8Array([10]))}
-  getVersion(id){return new Promise((ok,no)=>{if(!this.live){no(new Error('offline'));return}this._want=ok;setTimeout(()=>no(new Error('timeout')),15000);this._send(async()=>head(11,[id],new Uint8Array(0)))})}
+  versions(){return new Promise((ok,no)=>{if(!this.live){no(new Error('offline'));return}this._list=l=>ok((Array.isArray(l)?l:[]).filter(v=>v&&Number.isSafeInteger(v.id)&&Number.isFinite(v.at)));setTimeout(()=>no(new Error('timeout')),15000);this._send(async()=>new Uint8Array([10]))})}
+  getVersion(id){return new Promise((ok,no)=>{if(!this.live){no(new Error('offline'));return}this._want.set(id,{ok,no});setTimeout(()=>no(new Error('timeout')),15000);this._send(async()=>head(11,[id],new Uint8Array(0)))})}
   /* The tab is going away or into the background: don't wait for the next batch */
   flush(){for(const k of['_lt','_st']){clearTimeout(this[k]);this[k]=null}if(this.pending){clearTimeout(this._pt);Store.put(this.c.room,Y.encodeStateAsUpdate(this.m.doc))}if(this.live&&this.stored.length){const u=Y.mergeUpdates(this.stored),id=this.nextId++;this.stored=[];this.out=[];this.waiting.set(id,u);this._send(async()=>head(3,[id],await this.c.seal('edit',u)))}}
   destroy(){this.closed=true;this.gen++;clearInterval(this._ping);clearTimeout(this._rt);removeEventListener('online',this._online);try{this.ws&&this.ws.close()}catch(e){}this.ws=null}
 }
 
-root.TLSLiveCore={LiveModel,LiveCrypto,LiveLink,Store,orderKeys,mergeDialog,proofOfWork,sha256words,PERSONAL,LIVE_FORMAT,Y,clean:{ID,HEX,TEXT,URLX}};
+root.TLSLiveCore={LiveModel,LiveFeed,describe,cleanEntry,LiveCrypto,LiveLink,Store,orderKeys,mergeDialog,proofOfWork,sha256words,PERSONAL,LIVE_FORMAT,Y,clean:{ID,HEX,TEXT,URLX}};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.TLSLiveCore;
 })(typeof window!=='undefined'?window:globalThis);
