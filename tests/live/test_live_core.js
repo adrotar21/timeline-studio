@@ -38,14 +38,14 @@ assertT('offered on a preview copy',LL.available(loc('feature-live-coedit.timeli
 assertF('not offered from a downloaded file',LL.available(loc('','file:')));
 
 section('Two people');
-let[a,b]=room(2,show());assert('same timeline on arrival',flat(b),flat(a));
+let[a,b]=room(2,show());assertT('same timeline on arrival',flat(b)===flat(a));
 const ids=a.proj.items.map(i=>i.id);
 let r=room(2,show());[a,b]=r;it(a,ids[0]).name='A';it(b,ids[1]).name='B';it(b,ids[0]).color='#123456';a.push();b.push();r.sync();
-assert('different items and fields all kept',[it(b,ids[0]).name,it(a,ids[1]).name,it(a,ids[0]).color].join(),'A,B,#123456');assert('equal',flat(a),flat(b));
+assert('different items and fields all kept',[it(b,ids[0]).name,it(a,ids[1]).name,it(a,ids[0]).color].join(),'A,B,#123456');assertT('equal',flat(a)===flat(b));
 it(a,ids[2]).name='one';it(b,ids[2]).name='two';a.push();b.push();r.sync();r.sync();assert('same field: one winner for both',it(a,ids[2]).name,it(b,ids[2]).name);
 const mine=it(a,ids[3]).name;it(a,ids[3]).name='mine';a.push('me');a.um.stopCapturing();it(b,ids[4]).name='theirs';b.push('me');r.sync();a.um.undo();a.pull();r.sync();
 assert('undo takes back mine',it(b,ids[3]).name,mine);assert('and leaves theirs',it(a,ids[4]).name,'theirs');
-b.proj.swimlanes.reverse();b.push();a.proj.items.splice(5,1);a.push();r.sync();assert('reorder + delete equal',flat(a),flat(b));
+b.proj.swimlanes.reverse();b.push();a.proj.items.splice(5,1);a.push();r.sync();assertT('reorder + delete equal',flat(a)===flat(b));
 const lane=a.proj.swimlanes[0].id;a.proj.items.push({id:'new1',type:'task',name:'n',startDate:'2026-01-01',endDate:'2026-01-02',swimlaneId:lane,deps:[]});a.push();b.proj.swimlanes=b.proj.swimlanes.filter(l=>l.id!==lane);b.proj.items=b.proj.items.filter(i=>i.swimlaneId!==lane);b.push();r.sync();r.sync();
 assertT('item added to a lane someone deleted survives',it(b,'new1')&&b.proj.swimlanes.some(l=>l.id===it(b,'new1').swimlaneId));
 
@@ -63,7 +63,7 @@ assertNotIncludes('no markup outside text fields',JSON.stringify({...x,links:0})
 
 section('Files and copy links: _cleanProj');
 {const st=app.indexOf('_CLEAN_TEXT:new Set'),cl=vm.runInNewContext('({'+app.slice(st,app.indexOf('\n  migrate(){',st))+'})');
-const p=show(),q=clone(p);cl._cleanProj(q);assert('an ordinary project is unchanged',JSON.stringify(q),JSON.stringify(p));
+const p=show(),q=clone(p);cl._cleanProj(q);assertT('an ordinary project is unchanged',JSON.stringify(q)===JSON.stringify(p));
 const h={name:"R&D <x> \"it's\"",defaultFolder:"C:\\O'Brien & Co",dateFormat:"MMM 'YY",items:[{id:'a"><b>',color:'"x',notes:'<i>',url:1,links:[{name:'<b>',url:'javascript:x'},{name:'k',url:"https://a.b/?q='1'&r=2"}]}]};cl._cleanProj(h);
 assert('text kept as typed',h.name+h.items[0].notes+h.defaultFolder+h.dateFormat,"R&D <x> \"it's\"<i>C:\\O'Brien & CoMMM 'YY");assert('id cleaned',h.items[0].id,'ab');assert('code link removed',h.items[0].links[0].url,'');assert('web link kept',h.items[0].links[1].url,"https://a.b/?q='1'&r=2");
 assertIncludes('runs on every load',app,'migrate(){\n    this._cleanProj(this.proj);');
@@ -72,7 +72,7 @@ assertNotIncludes('lane names escaped in lists',app,"'selected':''}>${s.name}</o
 section('Links and encryption');
 {const room=C.LiveCrypto.token(16),key=C.LiveCrypto.token(32),L='#live='+room+','+key;assertT('good link',C.LiveCrypto.parse(L).ok);assertF('cut link',C.LiveCrypto.parse(L.slice(0,-3)).ok);assertF('no key',C.LiveCrypto.parse('#live='+room).ok);assertT('trailing full stop ignored',C.LiveCrypto.parse(L+'.').ok);
 const c=await C.LiveCrypto.open(room,key),d=await C.LiveCrypto.open(room,C.LiveCrypto.token(32)),t=new TextEncoder().encode('Launch plan '.repeat(60));const s=await c.seal('edit',t);
-assertF('sealed text not readable',Buffer.from(s).toString('latin1').includes('Launch'));assert('opens with the key',new TextDecoder().decode(await c.unseal('edit',s)),new TextDecoder().decode(t));
+assertF('sealed text not readable',Buffer.from(s).toString('latin1').includes('Launch'));assertT('opens with the key',new TextDecoder().decode(await c.unseal('edit',s))===new TextDecoder().decode(t));
 const fails=async f=>{try{await f();return false}catch(e){return true}};assertT('not with another key',await fails(()=>d.unseal('edit',s)));assertT('not as another kind',await fails(()=>c.unseal('snap',s)));s[40]^=1;assertT('not when altered',await fails(()=>c.unseal('edit',s)));
 assertT('a small message cannot unpack into gigabytes',await fails(async()=>c.unseal('edit',await c.seal('edit',new Uint8Array(20e6)))));
 assertNotIncludes('key is never what the server gets',c.auth,key);const w=C.sha256words('abc').map(x=>(x>>>0).toString(16).padStart(8,'0')).join('');assert('SHA-256',w,require('crypto').createHash('sha256').update('abc').digest('hex'))}
