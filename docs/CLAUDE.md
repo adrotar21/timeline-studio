@@ -14,8 +14,9 @@ Timeline Studio is a cross-platform, zero-dependency replacement for Office Time
 
 ## Versioning
 - **Scheme:** `0.x.0` = mini-major (feature batches), `0.x.y` = patch/bugfix. Pre-1.0 = beta.
-- **Current:** `v0.49.2` — Usage ping now sends only on the first real click/tap/key press, and the counter records which copy, app version and hour; public aggregate stats at `/v1/stats` for the phone widget. Old bare-ID pings still accepted.
-- **Previous:** `v0.49.1` — Anonymous active-user count: `UsagePing` at the end of `app.js` sends one random ID per browser per day from hosted origins to the Cloudflare Worker in `worker/` (stores only day + ID in D1). See `docs/PRIVACY.md` and `worker/README.md`.
+- **Current:** `v0.50.0` (branch `feature/live-coedit`, not on master) — Live co-editing: "Edit together" links next to today's snapshot links (now called "Send a copy" where both exist). End-to-end encrypted, no accounts, names and cursors, lane owners. Lives in the optional `live/` folder, loaded only for a live timeline, plus the relay in `worker-live/`. Offered only on Cloudflare preview copies until approved. See `live/README.md`. Also: values from files and links are cleaned on load (`_cleanProj`).
+- **Previous:** `v0.49.2` — Usage ping now sends only on the first real click/tap/key press, and the counter records which copy, app version and hour; public aggregate stats at `/v1/stats` for the phone widget. Old bare-ID pings still accepted.
+- **Earlier:** `v0.49.1` — Anonymous active-user count: `UsagePing` at the end of `app.js` sends one random ID per browser per day from hosted origins to the Cloudflare Worker in `worker/` (stores only day + ID in D1). See `docs/PRIVACY.md` and `worker/README.md`.
 - **Earlier:** `v0.49.0` — F67 Stepped dependency lines: opt-in Office-Timeline-style orthogonal elbow routing for dependency arrows (View → Dependencies → Lines: Curved/Stepped). Shared `_depRoute()`/`_orthoPath()` builders drive both on-screen `rDeps()` and `buildExportSVG()`; tight/backward links double back through the inter-row channel at ±rH/2 (density-aware). Curved remains the default and renders byte-identically.
 - **Earlier:** `v0.48.0` — F52 Compact timeline view: "Row Density" selector (Normal/Compact) in the View dropdown under Scale. Compact tightens row pitch 38→26px and bars 22→15px and shrink-wraps every lane to content on entry, while lanes stay fully resizable: each density stores its own lane heights (`height` vs `heightC` via the preset's `hKey`), so resizes in one mode never disturb the other and switching always restores that mode's exact layout. Flows through right-click/drag row math and export SVG (WYSIWYG). Geometry lives in the extensible `DENSITY_PRESETS` table read via `_rGeom()`; bar height flows through the `--bar-h` CSS var. `toggleDensity` customizable shortcut. Live at `https://adrotar21.github.io/timeline-studio/`.
 - **Beta feedback (Feb 2026):** Two PgM beta testers validated the core product. Discoverability is the #1 gap — see BACKLOG.md for F48 (P1) and related items.
@@ -31,6 +32,8 @@ This is a non-negotiable design constraint. The three-file architecture is what 
 - Works on any system with a modern browser, even locked-down corporate machines without admin rights
 - Easy to share via email, USB drive, or file share
 
+**One optional exception (v0.50.0): `live/`.** Live co-editing needs a sync library and a server, so it sits in its own folder. The three files must keep working without it: never reference `live/` outside `LiveLoader`, and never load it before someone starts or opens a live timeline. New item, lane or project fields must also be listed at the top of `live/live-core.js`, or they won't be shared live.
+
 **Do not** introduce frameworks, bundlers, package managers, transpilers, or additional JS/CSS files. All application logic stays in `app.js`, all styles in `styles.css`, all markup in `index.html`. Test files and docs live alongside but are not required to run the app.
 
 ## Project Structure
@@ -41,6 +44,8 @@ TimelineProject/
 ├── styles.css                      # Theming via CSS custom properties, layout
 ├── Showcase.tlproj                 # Example project file (JSON)
 ├── README.md                       # Project README (stays at root for GitHub)
+├── live/                           # Optional: live co-editing, loaded on demand (see live/README.md)
+├── worker-live/                    # Relay for live co-editing (Cloudflare Worker + Durable Object)
 ├── docs/                           # All documentation
 │   ├── CLAUDE.md                   # This file — project context for AI assistants
 │   ├── BACKLOG.md                  # Prioritized bugs/features with recent version history

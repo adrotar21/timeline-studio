@@ -37,7 +37,7 @@ section('UsagePing — host gating');
 assertT('app.timelinestudio.io allowed',UsagePing.hostAllowed(loc('app.timelinestudio.io')));
 assertT('GitHub Pages allowed',UsagePing.hostAllowed(loc('adrotar21.github.io')));
 assertT('pages.dev allowed',UsagePing.hostAllowed(loc('timeline-studio-c9l.pages.dev')));
-assertT('preview allowed',UsagePing.hostAllowed(loc('abc123.timeline-studio-c9l.pages.dev')));
+assertF('preview (test copy) not counted',UsagePing.hostAllowed(loc('abc123.timeline-studio-c9l.pages.dev')));
 assertF('file:// copy never sends',UsagePing.hostAllowed({protocol:'file:',hostname:''}));
 assertF('http never sends',UsagePing.hostAllowed({protocol:'http:',hostname:'app.timelinestudio.io'}));
 assertF('localhost never sends',UsagePing.hostAllowed(loc('localhost')));

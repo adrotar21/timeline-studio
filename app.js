@@ -212,7 +212,7 @@ const _TIER_CONFIG_DEFAULTS={
 };
 
 const App={
-  _version:'0.49.2',
+  _version:'0.50.0',
   _LICENSING_ENABLED:true, /* Kill switch: set false to bypass all tier gating — flip to true when ready to enforce */
   _tierConfig:null,_resolvedTier:'free',
   proj:newProj(),sel:[],slSel:[],_slSelManual:[],undoStack:[],redoStack:[],
@@ -373,7 +373,7 @@ const App={
     else{html+='<div class="mru-sep"></div><div class="mru-list">';
       list.forEach(e=>{
         const st=e._state||'nameonly';const isCur=!!e._isCurrent;
-        const tip=e.projectName?U.esc(e.projectName):'';
+        const tip=e.projectName?U.esc(U.esc(e.projectName)):'';/* twice: once for the attribute, once for the tooltip's own innerHTML */
         html+='<div class="mru-entry'+(isCur?' mru-current':'')+'" data-mru-id="'+U.esc(e.id)+'"'+(tip?' data-tooltip="'+tip+'"':'')+'>';
         if(e.handle)html+='<span class="mru-ext" data-mru-ext="'+U.esc(e.id)+'" data-tooltip="Open in new tab (right-click for options)">\u29C9</span>';
         html+='<span class="mru-name">'+U.esc(e.name)+'</span>';
@@ -617,7 +617,8 @@ const App={
     try{this.panelCollapsed=localStorage.getItem('tls3_panelCollapsed')==='1';this.panelLocked=localStorage.getItem('tls3_panelLocked')==='1'}catch(e){}
     if(this.panelCollapsed){this.$.panel_tab.classList.remove('hidden');this.$.props_panel.classList.add('panel-hidden');this._syncLockTab()}else{this._renderEmptyPanel()}
     this._syncPanelPad();this.applyTheme();this.bind();this.sched();if(this.proj.items.length)this._pendingFit=true;
-    if(this._shareMode){this._showShareBanner();this.markClean();this.toast('Shared timeline loaded','info',3000)}
+    if(this._liveLink)LiveLoader.open(this._liveLink);
+    else if(this._shareMode){this._showShareBanner();this.markClean();this.toast('Shared timeline loaded','info',3000)}
     /* F56: Reconnect file handle when opened from MRU in new tab */
     if(this._hasFS&&this._mruLinkFile){(async()=>{
       try{
@@ -657,7 +658,22 @@ const App={
     });
   },
 
+  /* Make a loaded project safe to draw. Files, share links and live timelines can come
+     from someone else, and many values (ids, colors, dates, formats) are written straight
+     into HTML. Free text is escaped where it is drawn; everything else must not contain
+     HTML characters, and links must not run code. Normal projects pass through unchanged. */
+  _CLEAN_TEXT:new Set(['name','owner','notes','desc','shortName','defaultFolder']),
+  _cleanProj(o,key){
+    if(typeof o==='string'){
+      if(this._CLEAN_TEXT.has(key))return o;
+      if(key==='url')return /^[\s\u0000-\u001f]*(javascript|data|vbscript|blob|file)[\s\u0000-\u001f]*:/i.test(o)?'':o;
+      return key==='dateFormat'?o.replace(/[<>"&`]/g,''):o.replace(/[<>"'&`]/g,'');
+    }
+    if(o&&typeof o==='object')for(const k of Object.keys(o)){const v=o[k];if(v&&typeof v==='object')this._cleanProj(v,Array.isArray(o)?key:k);else if(typeof v==='string'){const c=this._cleanProj(v,Array.isArray(o)?key:k);if(c!==v)o[k]=c}}
+    return o;
+  },
   migrate(){
+    this._cleanProj(this.proj);
     const p=this.proj;
     if(!p.timescale||!['days','weeks','months','quarters','years'].includes(p.timescale))p.timescale='months';
     if(!p.dateFormat)p.dateFormat='MMM D, YYYY';
@@ -853,6 +869,8 @@ const App={
   async _loadFromHash(){
     try{
       const h=location.hash;
+      /* Live co-editing link: start blank, never touch this browser's own project (see LiveLoader) */
+      if(h.startsWith('#live=')){this._shareMode=true;this._liveLink=h;this.proj=newProj();return true}
       if(!h.startsWith('#p='))return false;
       const raw=h.slice(3);
       const json=await this._decompress(raw);
@@ -865,6 +883,8 @@ const App={
       if(mruFile){this._shareMode=false;this._mruLinkFile=mruFile}
       else{this._shareMode=true}
       this._fileHandle=null;
+      if(typeof this.proj.copiedAt==='number')this._copiedAt=this.proj.copiedAt;
+      delete this.proj.copiedAt;
       history.replaceState(null,'',location.pathname);
       return true;
     }catch(e){console.warn('Share link load failed:',e);if(location.hash.startsWith('#p=')){this._shareLoadFailed=true;history.replaceState(null,'',location.pathname);setTimeout(()=>App.toast('Share link may be truncated \u2014 copy-paste the full URL directly','error',6000),500)}return false}
@@ -1563,6 +1583,7 @@ const App={
     /* compress pipeline: pack → short-key → JSON → deflate → base64url */
     try{
       const packed=this._packProj();
+      if(LiveLoader.available())packed.copiedAt=Date.now();/* lets the opened copy say how old it is */
       const encoded=_skEnc(packed);
       const json=JSON.stringify(encoded);
       const compressed=await this._compress(json);
@@ -1592,6 +1613,7 @@ const App={
   _shareBannerTimer:null,
   _showShareBanner(){
     const b=document.getElementById('share-banner');if(!b)return;
+    if(this._copiedAt){const t=b.querySelector('.share-banner-text');if(t&&t.firstChild)t.firstChild.textContent='📄 You\'re viewing a copy made '+U.fmt(U.iso(new Date(this._copiedAt)),'MMM D, YYYY')+'. Changes you make here stay with you and don\'t go back to the sender. '}
     b.classList.remove('hidden');b.classList.remove('dismissing');
     const ring=document.getElementById('share-timer-ring');
     const dur=30000,circ=47.12;
@@ -2280,6 +2302,8 @@ const App={
     on('btn-save',()=>{this.$.file_dropdown.classList.add('hidden');this._shareMode=false;this.saveFile()});
     on('btn-save-as',()=>{this.$.file_dropdown.classList.add('hidden');this._shareMode=false;this.saveFile(true)});
     on('btn-share',()=>{this.$.file_dropdown.classList.add('hidden');this.shareProject()});
+    on('btn-share-live',()=>{this.$.file_dropdown.classList.add('hidden');LiveLoader.share()});
+    LiveLoader.menu();
     on('btn-share-copy',async()=>{
       const url=document.getElementById('share-url-out')?.value;
       if(!url)return;
@@ -3692,7 +3716,7 @@ const App={
     if(ctxSub){
       const defs=this.proj.statusDefs||[];
       ctxSub.innerHTML=defs.map(sd=>{
-        const label=sd.id==='blank'?'(None)':`${sd.emoji} ${sd.name}`;
+        const label=sd.id==='blank'?'(None)':`${U.esc(sd.emoji)} ${U.esc(sd.name)}`;
         return`<div class="ctx-item ctx-status-opt" data-status-id="${sd.id}">${label}</div>`
       }).join('');
       ctxSub.querySelectorAll('.ctx-status-opt').forEach(el=>{
@@ -3862,7 +3886,7 @@ const App={
     this.snap();const name=this.$.sw_name.value.trim()||'Untitled';const color=this.$.sw_color.value;
     if(this._tmpDefSubId&&this._esl){this.proj.items.filter(i=>i.swimlaneId===this._esl.id&&!i.subSwimId).forEach(i=>i.subSwimId=this._tmpDefSubId);this._tmpDefSubId=null}
     const fs=parseFloat(document.getElementById('sw-fontsize')?.value)||0;
-    const subs=this._tmpSubs.filter(s=>s.name.trim()).map(s=>({id:s.id,name:s.name.trim(),height:s.height||0,collapsed:s.collapsed||'expanded',fontSize:s.fontSize||0,links:s.links||[]}));
+    const subs=this._tmpSubs.filter(s=>s.name.trim()).map(s=>({id:s.id,name:s.name.trim(),height:s.height||0,collapsed:s.collapsed||'expanded',fontSize:s.fontSize||0,links:s.links||[],...(s.ownerId?{ownerId:s.ownerId}:{})}));
     const slLinks=(this._tmpSlLinks||[]).filter(lk=>lk.url&&lk.url.trim());
     if(this._esl){this._esl.name=name;this._esl.color=color;this._esl.fontSize=fs;this._esl.subSwimlanes=subs;this._esl.links=slLinks}
     else this.proj.swimlanes.push({id:U.id(),name,color,height:120,subSwimlanes:subs,collapsed:'expanded',fontSize:fs,links:slLinks});
@@ -5546,8 +5570,8 @@ const App={
     }
     h+=`<div class="pr"><label>Owner</label><input type="text" id="pp-owner" value="${U.esc(it.owner||'')}" placeholder="Responsible person"></div>
       <div class="pr"><label>Notes</label><textarea id="pp-notes" rows="2" placeholder="Notes…">${U.esc(it.notes||'')}</textarea></div>
-      <div class="pr"><label>Swimlane</label><select id="pp-sl">${p.swimlanes.map(s=>`<option value="${s.id}" ${s.id===it.swimlaneId?'selected':''}>${s.name}</option>`).join('')}</select></div>`;
-    if(subSws.length)h+=`<div class="pr"><label>Sub-Swimlane</label><select id="pp-ssw"><option value="">(none)</option>${subSws.map(ss=>`<option value="${ss.id}" ${ss.id===it.subSwimId?'selected':''}>${ss.name}</option>`).join('')}</select></div>`;
+      <div class="pr"><label>Swimlane</label><select id="pp-sl">${p.swimlanes.map(s=>`<option value="${s.id}" ${s.id===it.swimlaneId?'selected':''}>${U.esc(s.name)}</option>`).join('')}</select></div>`;
+    if(subSws.length)h+=`<div class="pr"><label>Sub-Swimlane</label><select id="pp-ssw"><option value="">(none)</option>${subSws.map(ss=>`<option value="${ss.id}" ${ss.id===it.subSwimId?'selected':''}>${U.esc(ss.name)}</option>`).join('')}</select></div>`;
     if(it.type==='milestone'){
       const isCalc=p.schedulingMode==='scheduled'&&it.deps?.length&&!it.pinned;
       h+=`<div class="pr"><label>Date${isCalc?' <span style="font-size:9px;color:var(--tx3)">(auto)</span>':''}</label><input type="date" id="pp-date" value="${it.date||''}" ${isCalc?'readonly style="opacity:.6;background:var(--bg2)"':''}></div>`;
@@ -5736,7 +5760,7 @@ const App={
     });
     this.$.panel_body.querySelectorAll('.link-open').forEach(b=>{b.onclick=()=>{const lk=it.links[+b.dataset.li];if(lk?.url)window.open(lk.url,'_blank');else App.toast('No URL','error')}});
     this.$.panel_body.querySelectorAll('.link-copy').forEach(b=>{b.onclick=()=>{const lk=it.links[+b.dataset.li];if(lk?.url){navigator.clipboard.writeText(lk.url);App.toast('URL copied')}else App.toast('No URL','error')}});
-    this.$.panel_body.querySelectorAll('.link-embed').forEach(b=>{b.onclick=()=>{const lk=it.links[+b.dataset.li];if(!lk?.url){App.toast('No URL','error');return}const name=lk.name||lk.url;const html=`<a href="${lk.url}">${U.esc(name)}</a>`;const text=`${name} (${lk.url})`;try{navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([text],{type:'text/plain'})})]);App.toast('Embedded link copied')}catch(e){navigator.clipboard.writeText(text);App.toast('Link copied as text')}}});
+    this.$.panel_body.querySelectorAll('.link-embed').forEach(b=>{b.onclick=()=>{const lk=it.links[+b.dataset.li];if(!lk?.url){App.toast('No URL','error');return}const name=lk.name||lk.url;const html=`<a href="${U.esc(lk.url)}">${U.esc(name)}</a>`;const text=`${name} (${lk.url})`;try{navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([text],{type:'text/plain'})})]);App.toast('Embedded link copied')}catch(e){navigator.clipboard.writeText(text);App.toast('Link copied as text')}}});
     this.$.panel_body.querySelectorAll('.link-del').forEach(b=>{b.onclick=()=>{up(()=>it.links.splice(+b.dataset.li,1));App.renderPanel(it)}});
     this.$.panel_body.querySelectorAll('.link-mv').forEach(b=>{b.onclick=()=>{const li=+b.dataset.li,dir=+b.dataset.dir,ni=li+dir;if(ni<0||ni>=it.links.length)return;up(()=>{[it.links[li],it.links[ni]]=[it.links[ni],it.links[li]]});App.renderPanel(it)}});
     q('pp-link-add')?.addEventListener('click',()=>{up(()=>it.links.push({name:'',url:''}));App.renderPanel(it);setTimeout(()=>{const urls=App.$.panel_body.querySelectorAll('.link-url');if(urls.length)urls[urls.length-1].focus()},50)});
@@ -6081,7 +6105,7 @@ const App={
     }else{
       h+=`<div class="tl-label tl-label-${lp}"><span class="tl-name" style="color:${tc};font-size:${fs}px">${U.esc(it.name)}</span>`;
     }
-    if(dateStr)h+=`<span class="tl-date" style="color:${tc};font-size:${Math.max(8,fs-1.5)}px">${dateStr}</span>`;
+    if(dateStr)h+=`<span class="tl-date" style="color:${tc};font-size:${Math.max(8,fs-1.5)}px">${U.esc(dateStr)}</span>`;
     h+=`</div></div>`;return h
   },
 
@@ -6914,8 +6938,8 @@ const App={
           <td><input class="dt-in ${cLC}" type="date" data-f="endDate" value="${it.endDate||''}" data-id="${it.id}" ${it.type==='milestone'||isCalc?'disabled':''}></td>
           <td><input class="dt-in" type="number" data-f="duration" value="${it.duration||''}" data-id="${it.id}" min="1" style="width:44px" ${it.type==='milestone'?'disabled':''}></td>
           <td><select class="dt-sel dt-status-sel" data-f="status" data-id="${it.id}"><option value="">—</option>${(this.proj.statusDefs||[]).filter(sd=>sd.id!=='blank').map(sd=>`<option value="${sd.id}" ${sd.id===it.status?'selected':''}>${sd.emoji} ${U.esc(sd.shortName)}</option>`).join('')}</select></td>
-          <td><select class="dt-sel" data-f="swimlaneId" data-id="${it.id}">${p.swimlanes.map(s=>`<option value="${s.id}" ${s.id===it.swimlaneId?'selected':''}>${s.name}</option>`).join('')}</select></td>
-          <td><select class="dt-sel" data-f="subSwimId" data-id="${it.id}"><option value="">—</option>${subSws.map(ss=>`<option value="${ss.id}" ${ss.id===it.subSwimId?'selected':''}>${ss.name}</option>`).join('')}</select></td>
+          <td><select class="dt-sel" data-f="swimlaneId" data-id="${it.id}">${p.swimlanes.map(s=>`<option value="${s.id}" ${s.id===it.swimlaneId?'selected':''}>${U.esc(s.name)}</option>`).join('')}</select></td>
+          <td><select class="dt-sel" data-f="subSwimId" data-id="${it.id}"><option value="">—</option>${subSws.map(ss=>`<option value="${ss.id}" ${ss.id===it.subSwimId?'selected':''}>${U.esc(ss.name)}</option>`).join('')}</select></td>
           <td><input type="color" class="dt-clr" value="${it.color}" data-f="color" data-id="${it.id}"></td>
           <td><input class="dt-in" type="number" data-f="subRow" value="${it.subRow||0}" min="0" max="10" data-id="${it.id}" style="width:32px"></td>
           <td style="text-align:center"><span class="dep-badge${dc?' has':''}">${dc||'—'}</span></td>
@@ -7935,6 +7959,56 @@ const App={
   },
 };
 document.addEventListener('DOMContentLoaded',()=>App.init());
+/* ── Live co-editing loader (v0.50.0) ─────────────────────────────────
+   The whole feature lives in the live/ folder and is fetched only when someone
+   starts or opens a live timeline. Until then this does nothing: no files, no
+   connections, no storage. Downloaded copies (file://) and any address not
+   listed here don't show the option at all, so the three core files still work
+   on their own.
+   HOSTS_LIVE is empty on purpose: during the test period only Cloudflare
+   preview copies (and a local test server) offer live editing. To switch it on
+   for the public copies, add their host names here AND in worker-live/. */
+const LiveLoader={
+  HOSTS_LIVE:[],
+  FILES:['live/yjs.min.js','live/live-core.js','live/live-ui.js'],
+  _p:null,
+  available(loc){
+    loc=loc||(typeof location!=='undefined'?location:null);if(!loc)return false;
+    const h=String(loc.hostname||'').toLowerCase();
+    if(loc.protocol==='http:')return h==='localhost'||h==='127.0.0.1';
+    return loc.protocol==='https:'&&(this.HOSTS_LIVE.includes(h)||h.endsWith('.timeline-studio-c9l.pages.dev'));
+  },
+  /* Name the two kinds of link apart, only where both exist */
+  menu(){
+    const live=document.getElementById('btn-share-live'),copy=document.getElementById('btn-share');
+    if(!live||!this.available())return;
+    live.classList.remove('hidden');
+    if(copy)copy.innerHTML='<span>📄</span> Send a copy…';
+    const m=document.getElementById('share-modal');if(!m)return;
+    const h=m.querySelector('h2');if(h)h.textContent='Send a copy';
+    const p=m.querySelector('.modal-body p');
+    if(p&&p.lastChild)p.lastChild.textContent=' as it is right now. Their changes stay in their copy and never come back to you. To work on one timeline together, use File > Edit together.';
+    window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#live=')&&location.hash!==App._liveLink)location.reload()});
+  },
+  load(){
+    if(!this._p){
+      const add=(tag,o)=>new Promise((ok,no)=>{const e=Object.assign(document.createElement(tag),o);e.onload=ok;e.onerror=()=>no(new Error('load failed'));document.head.appendChild(e)});
+      this._p=(async()=>{await add('link',{rel:'stylesheet',href:'live/live.css'});for(const f of this.FILES)await add('script',{src:f})})();
+      this._p.catch(()=>{this._p=null});
+    }
+    return this._p;
+  },
+  async open(link){
+    if(!this.available()){App.toast('This copy of Timeline Studio can\'t open live timelines. Ask the sender which address to use.','error',9000);return}
+    try{await this.load()}catch(e){App.toast('Could not load live editing. Check your connection and reload.','error',9000);return}
+    TLSLive.open(link);
+  },
+  async share(){
+    try{await this.load()}catch(e){App.toast('Could not load live editing. Check your connection and try again.','error',5000);return}
+    TLSLive.share();
+  },
+};
+
 /* ── Anonymous active-user count (v0.49.1; site + version since v0.49.2) ─
    Once per day per browser, on the first real click, tap, scroll-wheel or key press (never
    on page load alone, so bots that only open the page don't count), hosted
@@ -7960,8 +8034,9 @@ const UsagePing={
   },
   hostAllowed(loc){
     if(!loc||loc.protocol!=='https:')return false;
+    /* Preview deploys (branch-name.timeline-studio-c9l.pages.dev) are test copies: never counted */
     const h=String(loc.hostname||'').toLowerCase();
-    return this.HOSTS.includes(h)||h.endsWith('.timeline-studio-c9l.pages.dev');
+    return this.HOSTS.includes(h);
   },
   optedOut(nav,win){
     nav=nav||{};win=win||{};

@@ -36,7 +36,7 @@ This isn't about trust — the architecture makes collecting your project data s
 
 | | |
 |---|---|
-| **No backend for your projects** | The app itself is static files. The only server-side code is the tiny usage counter below, which accepts nothing but a random ID. |
+| **No backend for your projects** | The app itself is static files. Unless you choose [Edit together](#editing-together-live-timelines), the only server-side code involved is the tiny usage counter below, which accepts nothing but a random ID. |
 | **No project database** | There is nowhere to store your project data, even if it were somehow sent. The usage counter's database holds only random IDs and dates. |
 | **No project uploads** | The app never sends your file contents over the network. The only outgoing requests are Google Fonts (for the typeface), optional license validation and the anonymous daily usage count described below — none contain project data. |
 | **Browser sandboxing** | Your browser only allows the app to read files you explicitly select. The File API is read-only and user-initiated. |
@@ -45,12 +45,27 @@ This isn't about trust — the architecture makes collecting your project data s
 
 ---
 
+## Editing together (live timelines)
+
+Everything above is about working on your own, which is how the app always starts. **File > Edit together** is different, and only happens if you choose it (it is currently offered on test copies only):
+
+- **What leaves your computer:** an encrypted copy of that one timeline, and while it is open, encrypted changes, names and cursor positions. Your own version and your file stay where they are.
+- **Who can read it:** anyone you give the link to. The key is in the last part of the link, which browsers never send to a server, so the server that passes messages along cannot read them. Treat the link like the file itself: whoever has it can open **and change** the timeline.
+- **What the server keeps:** the encrypted timeline, a few earlier encrypted versions, a scrambled check value for the link, and the times it was changed. It does not store IP addresses; to stop bulk misuse it keeps a scrambled form of the address that started a timeline until the end of that day.
+- **For how long:** until the person who started it chooses **End sharing**, or 90 days after anyone last opened it.
+- **On your computer:** the name you chose, the links you opened and any changes not yet sent are kept in the browser.
+- **Where:** a small Cloudflare Worker ([source](../worker-live/live-worker.js)), separate from the usage counter.
+
+**File > Send a copy** still puts the whole timeline inside the link itself and involves no server.
+
+---
+
 ## Anonymous usage count
 
 To know whether people are actually using Timeline Studio, and which copy and version they use, the **hosted** app (app.timelinestudio.io and the GitHub Pages link) sends a tiny request once per day per browser, the first time you actually click, tap, scroll or type in the app (simply opening the page sends nothing):
 
-- **What is sent:** a random 32-character ID that your browser makes up the first time and keeps in Local Storage (`tls3_anonId`). It is not derived from you, your device or your files. The request body is only that ID and the app's version number (for example `0.49.2`) — no project data, no file names, no cookies, no referrer. Like any web request, your IP address and browser type reach Cloudflare's network, but the counter does not store them.
-- **What is stored:** that ID, the date, the hour of that first use (Detroit time), the version number, and which copy of the app sent it (`app.timelinestudio.io`, `adrotar21.github.io`, or a test preview), worked out from the site address your browser includes with every such request. That's it — no IP address, no browser details, no location, no page path. (Your IP is used for a moment to rate-limit abuse, then discarded.) It lets us count daily and weekly active users per copy and version, and see what time of day people use it, and nothing more.
+- **What is sent:** a random 32-character ID that your browser makes up the first time and keeps in Local Storage (`tls3_anonId`). It is not derived from you, your device or your files. The request body is only that ID and the app's version number (for example `0.50.0`) — no project data, no file names, no cookies, no referrer. Like any web request, your IP address and browser type reach Cloudflare's network, but the counter does not store them.
+- **What is stored:** that ID, the date, the hour of that first use (Detroit time), the version number, and which copy of the app sent it (`app.timelinestudio.io` or `adrotar21.github.io`; test previews are not counted), worked out from the site address your browser includes with every such request. That's it — no IP address, no browser details, no location, no page path. (Your IP is used for a moment to rate-limit abuse, then discarded.) It lets us count daily and weekly active users per copy and version, and see what time of day people use it, and nothing more.
 - **Where:** a small Cloudflare Worker with a Cloudflare D1 database ([source](../worker/usage-worker.js)). Browsers can only send to it from the app's own sites, and it accepts nothing but a well-formed ID and version number.
 - **Published totals:** the counter also offers a public summary of the totals (how many people per day, per copy, per version and per hour), which never includes any ID.
 - **When it never runs:** downloaded copies opened from disk, and any browser with **Do Not Track** or **Global Privacy Control** turned on. On networks that block it, the request simply fails and the app works exactly the same.

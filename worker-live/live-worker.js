@@ -1,0 +1,402 @@
+/**
+ * Timeline Studio — live co-editing relay (Cloudflare Worker + Durable Object)
+ *
+ * Deployed as the Worker "timeline-studio-live". It is separate from the usage
+ * counter in ../worker and shares nothing with it.
+ *
+ * What it does: one small room per shared timeline. A room passes encrypted
+ * messages between the browsers that have the link open, and keeps the latest
+ * encrypted copy so people can come and go at different times.
+ *
+ * What it can NOT do: read anything. Timelines, names and cursor positions are
+ * encrypted in the browser (AES-256-GCM) with a key that lives only in the part
+ * of the link after "#", which browsers never send to a server. This Worker
+ * sees: a random room number, message sizes and times, and — like any web
+ * server, for the moment of the request — the caller's IP address (used for
+ * rate limiting, never stored). Keep Workers Logs / Logpush OFF for it.
+ *
+ * Access check: each browser proves it has the link with a token derived from
+ * the key (one-way, so the token does not reveal the key). Only a hash of the
+ * token is stored.
+ *
+ * Wire format (binary frames, first byte = type). Server → browser:
+ *   1 HELLO   json {conn, seq, peers, exp, snapAt}
+ *   2 SNAP    u32 seq, ciphertext
+ *   3 UPDATE  u32 seq, u32 conn, ciphertext     (stored)
+ *   4 LIVE    u32 conn, ciphertext              (passed on, not stored)
+ *   5 PRES    u32 conn, ciphertext              (passed on, not stored)
+ *   6 SYNCED  u32 seq
+ *   7 ACK     u32 clientId, u32 seq, u32 rows since the last snapshot
+ *   8 JOIN    u32 conn       9 LEAVE  u32 conn
+ *  10 LIST    json [{id, at, size}]         earlier copies that can be restored
+ *  11 COPY    u32 id, ciphertext
+ *  12 ENDED   the timeline was deleted (sent before closing: a close can take seconds to arrive)
+ * Browser → server:
+ *   2 SNAP    u32 seq, ciphertext   replaces the stored copy and rows ≤ seq
+ *   3 UPDATE  u32 clientId, ciphertext
+ *   4 LIVE    ciphertext            5 PRES  ciphertext
+ *  10 LIST                          11 COPY u32 id
+ *
+ * Because it can't read what it stores, it can't check that a room holds a
+ * timeline. It is made useless as free storage instead: rooms are small, slow to
+ * create in bulk, limited in number, removed when unused, and served only to the
+ * app's own addresses. See LIMITS below and README.md.
+ */
+import { DurableObject } from 'cloudflare:workers';
+
+export const LIMITS = {
+  // Size. A 50-item timeline is about 10 KB here, 300 items about 60 KB, 1,000 items about 190 KB.
+  MAX_FIRST: 260_000,          // first copy of a new timeline
+  MAX_MSG: 520_000,            // any one stored message
+  MAX_PRES: 4_096,             // name + cursor
+  MAX_LOG_BYTES: 1_500_000,    // changes since the last full copy
+  MAX_ROWS: 2_000,
+  MAX_HIST_BYTES: 1_500_000,   // earlier versions
+  // Rate, per connection
+  MSGS_PER_SEC: 40, MSG_BURST: 240,
+  BYTES_PER_SEC: 60_000, BYTE_BURST: 1_600_000,
+  MAX_CONNS: 30,
+  // New timelines
+  POW_BITS: 18,                // about half a second of maths in the browser per timeline
+  NEW_PER_ADDRESS_DAY: 40,     // an office can share one address, so not too tight
+  NEW_PER_DAY: 200,            // whole service
+  MAX_ROOMS: 1_500,            // whole service
+  // Clean-up
+  UNOPENED_HOURS: 24,          // created by a direct call but never opened in the app
+  KEEP_DAYS: 90,               // since the last time anyone had it open
+};
+const DAY = 86_400_000;
+const PROTO = 'tls-live.v1';
+const ROOM_RE = /^[A-Za-z0-9_-]{22}$/;
+const GATE = '__gate'; // not a possible room name
+const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+const PREVIEW_RE = /^https:\/\/[a-z0-9-]{1,63}\.timeline-studio-c9l\.pages\.dev$/;
+const LOCAL_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/;
+
+/* Test period: only the Cloudflare preview copies may use the relay. When live
+   sharing is approved for the public copies, add their addresses here. */
+const ALLOWED_ORIGINS = new Set([]);
+
+export function originAllowed(origin, env) {
+  if (!origin) return false;
+  if (ALLOWED_ORIGINS.has(origin) || PREVIEW_RE.test(origin)) return true;
+  return !!(env && env.ALLOW_LOCAL === '1') && LOCAL_RE.test(origin);
+}
+
+const b64url = (buf) => {
+  let s = '';
+  for (const b of new Uint8Array(buf)) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+export const sha256 = async (text) => b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+/* Proof of work: SHA-256("room.auth.nonce") must start with POW_BITS zero bits */
+export async function powOk(room, auth, nonce, bits) {
+  if (!Number.isSafeInteger(nonce) || nonce < 0) return false;
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(room + '.' + auth + '.' + nonce)));
+  for (let i = 0; i < bits; i++) if (h[i >> 3] & (0x80 >> (i & 7))) return false;
+  return true;
+}
+/* constant-time string compare (both are fixed-length hashes) */
+const same = (a, b) => {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+};
+const cors = (origin) => ({
+  'Access-Control-Allow-Origin': origin,
+  'Access-Control-Allow-Methods': 'POST, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, X-Live-Admin',
+  'Access-Control-Max-Age': '86400',
+  Vary: 'Origin',
+  'Cache-Control': 'no-store',
+});
+
+/* A WebSocket the browser can read a reason from (a refused upgrade gives page code no detail) */
+function refuseSocket(code, reason) {
+  const [client, server] = Object.values(new WebSocketPair());
+  server.accept();
+  server.close(code, reason);
+  return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': PROTO } });
+}
+
+async function readCapped(request, max) {
+  if (Number(request.headers.get('Content-Length') || 0) > max) return null;
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) { try { await reader.cancel(); } catch (e) { /* already closed */ } return null; }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let off = 0;
+  for (const c of chunks) { all.set(c, off); off += c.byteLength; }
+  return all;
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const m = url.pathname.match(/^\/v1\/room\/([^/]+)$/);
+    if (!m || !ROOM_RE.test(m[1])) return new Response(null, { status: 404 });
+    const origin = request.headers.get('Origin');
+    if (!originAllowed(origin, env)) return new Response(null, { status: 403 });
+    const headers = cors(origin);
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+    const isSocket = request.headers.get('Upgrade') === 'websocket';
+
+    // Per-IP limits. The IP is used for this check only and is never stored.
+    // Generous on purpose: a whole office can share one address.
+    const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const limiter = request.method === 'POST' ? env.CREATE_LIMITER : env.JOIN_LIMITER;
+    if (limiter) {
+      const { success } = await limiter.limit({ key: ip });
+      if (!success) return isSocket ? refuseSocket(4029, 'busy') : new Response(null, { status: 429, headers });
+    }
+    const stub = env.ROOMS.get(env.ROOMS.idFromName(m[1]));
+
+    if (isSocket) {
+      const protos = (request.headers.get('Sec-WebSocket-Protocol') || '').split(',').map((s) => s.trim());
+      const token = (protos.find((p) => p.startsWith('a.')) || '').slice(2);
+      if (!protos.includes(PROTO) || !TOKEN_RE.test(token)) return refuseSocket(4003, 'bad link');
+      return stub.fetch(new Request('https://room/ws', { headers: { Upgrade: 'websocket', 'X-Auth': await sha256(token) } }));
+    }
+    if (request.method === 'POST') {
+      // Body: u16 header length, JSON header {auth, admin} (both hashes), then the encrypted first copy
+      const body = await readCapped(request, LIMITS.MAX_FIRST + 1024);
+      if (!body) return new Response(null, { status: 413, headers });
+      let h;
+      try {
+        const n = (body[0] << 8) | body[1];
+        h = JSON.parse(new TextDecoder().decode(body.subarray(2, 2 + n)));
+        h.snap = body.slice(2 + n);
+      } catch (e) { return new Response(null, { status: 400, headers }); }
+      if (!h || !TOKEN_RE.test(h.auth || '') || !TOKEN_RE.test(h.admin || '') || h.snap.byteLength < 30) return new Response(null, { status: 400, headers });
+      if (h.snap.byteLength > LIMITS.MAX_FIRST) return new Response(null, { status: 413, headers });
+      if (!(await powOk(m[1], h.auth, h.pow, LIMITS.POW_BITS))) return new Response(null, { status: 400, headers });
+      const why = await env.ROOMS.get(env.ROOMS.idFromName(GATE)).countNew(ip);
+      if (why) return new Response(null, { status: why === 'address' ? 429 : 503, headers });
+      const r = await stub.create(h.auth, h.admin, h.snap);
+      return new Response(null, { status: r, headers });
+    }
+    if (request.method === 'DELETE') {
+      const admin = request.headers.get('X-Live-Admin') || '';
+      if (!TOKEN_RE.test(admin)) return new Response(null, { status: 400, headers });
+      return new Response(null, { status: await stub.destroy(await sha256(admin)), headers });
+    }
+    return new Response(null, { status: 405, headers });
+  },
+};
+
+const frame = (type, nums, body) => {
+  const b = body ? new Uint8Array(body) : new Uint8Array(0);
+  const out = new Uint8Array(1 + nums.length * 4 + b.byteLength);
+  const dv = new DataView(out.buffer);
+  out[0] = type;
+  nums.forEach((n, i) => dv.setUint32(1 + i * 4, n >>> 0));
+  out.set(b, 1 + nums.length * 4);
+  return out;
+};
+
+export class LiveRoom extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.buckets = new Map();
+    // Keep-alive pings are answered without waking the room, so an idle room costs nothing
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    this.ready = [...this.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='meta'")].length > 0;
+  }
+  meta(k) { const r = [...this.sql.exec('SELECT v FROM meta WHERE k=?', k)][0]; return r ? r.v : null; }
+  setMeta(k, v) { this.sql.exec('INSERT OR REPLACE INTO meta (k,v) VALUES (?,?)', k, v); }
+
+  /* Only the one object named GATE uses these two. Addresses are kept as hashes with a
+     random salt, and both are thrown away when the day changes. */
+  async countNew(ip) {
+    const day = new Date().toISOString().slice(0, 10);
+    let g = await this.ctx.storage.get('gate');
+    if (!g) g = { rooms: 0 };
+    if (g.day !== day) { g.day = day; g.n = 0; g.salt = crypto.randomUUID(); g.by = {}; }
+    const who = (await sha256(g.salt + ip)).slice(0, 12);
+    if ((g.by[who] || 0) >= LIMITS.NEW_PER_ADDRESS_DAY) return 'address';
+    if (g.n >= LIMITS.NEW_PER_DAY || g.rooms >= LIMITS.MAX_ROOMS) return 'service';
+    g.by[who] = (g.by[who] || 0) + 1; g.n++; g.rooms++;
+    await this.ctx.storage.put('gate', g);
+    if ((await this.ctx.storage.getAlarm()) == null) await this.ctx.storage.setAlarm(Date.parse(day) + DAY + 60_000);
+    return '';
+  }
+  async countGone() {
+    const g = await this.ctx.storage.get('gate');
+    if (g && g.rooms > 0) { g.rooms--; await this.ctx.storage.put('gate', g); }
+  }
+
+  async create(auth, admin, snap) {
+    if (this.ready) return 409;
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec('CREATE TABLE meta (k TEXT PRIMARY KEY, v)');
+      this.sql.exec('CREATE TABLE snap (id INTEGER PRIMARY KEY, at INTEGER, seq INTEGER, data BLOB)'); // id 0 = current, others = earlier versions
+      this.sql.exec('CREATE TABLE log (seq INTEGER PRIMARY KEY, data BLOB)');
+      this.setMeta('auth', auth); this.setMeta('admin', admin); this.setMeta('created', Date.now());
+      this.sql.exec('INSERT INTO snap (id,at,seq,data) VALUES (0,?,0,?)', Date.now(), snap);
+    });
+    this.ready = true;
+    await this.ctx.storage.setAlarm(Date.now() + LIMITS.UNOPENED_HOURS * 3_600_000);
+    return 201;
+  }
+  async destroy(adminHash) {
+    if (!this.ready) return 404;
+    if (!same(this.meta('admin'), adminHash)) return 403;
+    for (const ws of this.ctx.getWebSockets()) { try { ws.send(frame(12, [])); ws.close(4010, 'ended'); } catch (e) { /* gone */ } }
+    await this.wipe();
+    return 204;
+  }
+  async wipe() {
+    this.ready = false;
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    try { await this.env.ROOMS.get(this.env.ROOMS.idFromName(GATE)).countGone(); } catch (e) { /* only a counter */ }
+  }
+  /* Deletion clock: restarts on every visit, written at most once a day */
+  async touch() {
+    const due = Date.now() + LIMITS.KEEP_DAYS * DAY;
+    const cur = await this.ctx.storage.getAlarm();
+    if (cur == null || Math.abs(due - cur) > DAY) await this.ctx.storage.setAlarm(due);
+  }
+  async alarm() {
+    if (!this.ready) { // GATE only: forget yesterday's hashed addresses even if nobody starts a timeline today
+      const g = await this.ctx.storage.get('gate');
+      if (g) await this.ctx.storage.put('gate', { rooms: g.rooms });
+      return;
+    }
+    if (this.ctx.getWebSockets().length) { await this.ctx.storage.setAlarm(Date.now() + LIMITS.KEEP_DAYS * DAY); return; }
+    await this.wipe();
+  }
+
+  lastSeq() {
+    const a = [...this.sql.exec('SELECT MAX(seq) AS s FROM log')][0].s;
+    return a == null ? [...this.sql.exec('SELECT seq FROM snap WHERE id=0')][0].seq : a;
+  }
+
+  async fetch(request) {
+    if (!this.ready) return refuseSocket(4004, 'not found');
+    if (!same(this.meta('auth'), request.headers.get('X-Auth'))) return refuseSocket(4003, 'bad link');
+    this.dropStale();
+    const others = this.ctx.getWebSockets().filter((w) => w.readyState === 1);
+    if (others.length >= LIMITS.MAX_CONNS) return refuseSocket(4008, 'full');
+    const [client, server] = Object.values(new WebSocketPair());
+    const conn = crypto.getRandomValues(new Uint32Array(1))[0];
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ conn, at: Date.now() });
+    const seq = this.lastSeq();
+    const s = [...this.sql.exec('SELECT at,seq,data FROM snap WHERE id=0')][0];
+    const peers = others.map((w) => w.deserializeAttachment().conn);
+    // Everything below runs without a pause, so no update can slip in between
+    server.send(frame(1, [], new TextEncoder().encode(JSON.stringify({ conn, seq, peers, exp: LIMITS.KEEP_DAYS, snapAt: s.at }))));
+    server.send(frame(2, [s.seq], s.data));
+    for (const r of this.sql.exec('SELECT seq,data FROM log ORDER BY seq')) server.send(frame(3, [r.seq, 0], r.data));
+    server.send(frame(6, [seq]));
+    this.cast(server, frame(8, [conn]));
+    this.ctx.waitUntil(this.touch());
+    return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': PROTO } });
+  }
+
+  cast(from, data) {
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws === from || ws.readyState !== 1) continue;
+      try { ws.send(data); } catch (e) { /* closing */ }
+    }
+  }
+  /* A sleeping laptop can leave a dead connection behind: its pings stop */
+  dropStale() {
+    const now = Date.now();
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment() || {};
+      const last = Math.max(a.at || 0, +(this.ctx.getWebSocketAutoResponseTimestamp(ws) || 0));
+      if (now - last > 150_000) { try { ws.close(4000, 'idle'); } catch (e) { /* gone */ } this.cast(ws, frame(9, [a.conn || 0])); }
+    }
+  }
+  allow(ws, size) {
+    const now = Date.now();
+    let b = this.buckets.get(ws);
+    if (!b) this.buckets.set(ws, (b = { t: now, n: LIMITS.MSG_BURST, b: LIMITS.BYTE_BURST }));
+    const dt = (now - b.t) / 1000;
+    b.n = Math.min(LIMITS.MSG_BURST, b.n + dt * LIMITS.MSGS_PER_SEC) - 1;
+    b.b = Math.min(LIMITS.BYTE_BURST, b.b + dt * LIMITS.BYTES_PER_SEC) - size;
+    b.t = now;
+    return b.n >= 0 && b.b >= 0;
+  }
+
+  async webSocketMessage(ws, msg) {
+    if (!this.ready) { ws.close(4010, 'ended'); return; }
+    if (!this.allow(ws, typeof msg === 'string' ? msg.length : msg.byteLength)) { ws.close(4029, 'too fast'); return; }
+    if (typeof msg === 'string') return;
+    const conn = ws.deserializeAttachment().conn;
+    const u8 = new Uint8Array(msg);
+    const type = u8[0];
+    if (type === 5) { if (u8.byteLength <= LIMITS.MAX_PRES) this.cast(ws, frame(5, [conn], u8.subarray(1))); return; }
+    if (type === 4) { if (u8.byteLength <= LIMITS.MAX_MSG) this.cast(ws, frame(4, [conn], u8.subarray(1))); return; }
+    if (type === 10) {
+      const list = [...this.sql.exec('SELECT id,at,LENGTH(data) AS size FROM snap WHERE id>0 ORDER BY at DESC')];
+      ws.send(frame(10, [], new TextEncoder().encode(JSON.stringify(list))));
+      return;
+    }
+    if (type === 11 && u8.byteLength === 5) {
+      const id = new DataView(msg).getUint32(1);
+      const r = [...this.sql.exec('SELECT data FROM snap WHERE id=?', id)][0];
+      if (r) { this.allow(ws, r.data.byteLength); ws.send(frame(11, [id], r.data)); }
+      return;
+    }
+    if (u8.byteLength < 6) return;
+    const n = new DataView(msg).getUint32(1);
+    const body = u8.slice(5);
+    if (body.byteLength > LIMITS.MAX_MSG) { ws.close(4013, 'too big'); return; }
+    if (type === 3) {
+      const { c, b } = [...this.sql.exec('SELECT COUNT(*) AS c, COALESCE(SUM(LENGTH(data)),0) AS b FROM log')][0];
+      if (c >= LIMITS.MAX_ROWS || b + body.byteLength > LIMITS.MAX_LOG_BYTES) { ws.close(4013, 'too big'); return; }
+      const seq = this.lastSeq() + 1;
+      this.sql.exec('INSERT INTO log (seq,data) VALUES (?,?)', seq, body);
+      this.cast(ws, frame(3, [seq, conn], body));
+      ws.send(frame(7, [n, seq, c + 1]));
+    } else if (type === 2) {
+      // A full copy from someone who has everything up to n: rows up to n are no longer
+      // needed. The copy it replaces becomes an earlier version, at most one an hour.
+      const cur = [...this.sql.exec('SELECT at,seq FROM snap WHERE id=0')][0];
+      if (n <= cur.seq || n > this.lastSeq()) return;
+      const now = Date.now();
+      const newest = [...this.sql.exec('SELECT MAX(at) AS at, MAX(id) AS id FROM snap WHERE id>0')][0];
+      this.ctx.storage.transactionSync(() => {
+        if (newest.at == null || cur.at - newest.at >= 3_600_000) this.sql.exec('UPDATE snap SET id=? WHERE id=0', (newest.id || 0) + 1);
+        else this.sql.exec('DELETE FROM snap WHERE id=0');
+        this.sql.exec('INSERT INTO snap (id,at,seq,data) VALUES (0,?,?,?)', now, n, body);
+        this.sql.exec('DELETE FROM log WHERE seq<=?', n);
+        this.prune(now);
+      });
+    }
+  }
+  /* Earlier versions kept: the last 8, then one a day for two weeks, within the size limit */
+  prune(now) {
+    const rows = [...this.sql.exec('SELECT id,at,LENGTH(data) AS size FROM snap WHERE id>0 ORDER BY at DESC')];
+    const days = new Set();
+    let bytes = 0;
+    rows.forEach((r, i) => {
+      const day = Math.floor(r.at / DAY);
+      const keep = (i < 8 || (!days.has(day) && now - r.at < 14 * DAY)) && bytes + r.size <= LIMITS.MAX_HIST_BYTES;
+      if (keep) { days.add(day); bytes += r.size; } else this.sql.exec('DELETE FROM snap WHERE id=?', r.id);
+    });
+  }
+  gone(ws) {
+    this.buckets.delete(ws);
+    const a = ws.deserializeAttachment();
+    if (a) this.cast(ws, frame(9, [a.conn]));
+  }
+  async webSocketClose(ws, code) {
+    this.gone(ws);
+    try { ws.close(code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code) ? code : 1000, ''); } catch (e) { /* closed */ }
+  }
+  async webSocketError(ws) { this.gone(ws); }
+}

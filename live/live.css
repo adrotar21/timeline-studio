@@ -1,0 +1,90 @@
+/* Timeline Studio — live co-editing. Loaded only for a live timeline. */
+.lv-top{display:flex;align-items:center;gap:6px}
+.lv-who{display:flex}
+.lv-av{width:24px;height:24px;border-radius:50%;border:2px solid var(--bg1);color:#fff;font:700 8.5px/1 var(--font);cursor:pointer;margin-left:-5px;padding:0}
+.lv-av:first-child{margin-left:0}
+.lv-av.lv-more{background:var(--bg3);color:var(--tx1)}
+.lv-chip{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px 0 8px;border-radius:13px;border:1px solid var(--brd2);background:transparent;color:var(--tx1);font:500 11.5px/1 var(--font);cursor:pointer;max-width:230px;white-space:nowrap}
+.lv-chip:hover{background:var(--bg3)}
+.lv-chip i{width:9px;height:9px;border-radius:50%;flex:none}
+.lv-chip span{overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.lv-chip em{font-style:normal;color:var(--tx2);font-size:10.5px}
+.lv-pulse{animation:lvPulse 2.4s ease-in-out infinite;border-color:var(--acc)}
+@keyframes lvPulse{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 4px var(--accL)}}
+.lv-share{display:flex;align-items:center;gap:6px;height:26px;padding:0 11px;border-radius:6px;border:none;background:var(--acc);color:#fff;font:600 11.5px/1 var(--font);cursor:pointer}
+.lv-share:hover{background:var(--acc2)}
+.lv-share i{width:7px;height:7px;border-radius:50%;background:#fff;opacity:.55}
+.lv-share[data-s=live] i,.lv-share[data-s=saving] i{background:#4ade80;opacity:1}
+.lv-share[data-s=offline] i,.lv-share[data-s=ended] i{background:#fbbf24;opacity:1}
+.lv-row{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--tx2);padding:3px 0;cursor:pointer}
+
+.lv-pop{position:fixed;z-index:5200;width:264px;padding:12px;background:var(--bg1);color:var(--tx1);border:1px solid var(--brd2);border-radius:8px;box-shadow:0 10px 32px rgba(0,0,0,.4)}
+.lv-pop .form-input{width:100%}
+.lv-h{font-size:12px;font-weight:600;margin-bottom:7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv-h2{margin:14px 0 6px;color:var(--tx2);font-size:11.5px}
+.lv-note{font-size:10.5px;line-height:1.45;color:var(--tx2);margin-top:7px}
+.lv-sw{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin-top:11px}
+.lv-c{height:22px;border-radius:5px;border:2px solid transparent;cursor:pointer;padding:0}
+.lv-c.on{border-color:var(--tx1);box-shadow:0 0 0 1.5px var(--bg1) inset}
+.lv-list{display:flex;flex-direction:column;max-height:220px;overflow-y:auto;margin:0 -6px}
+.lv-item{display:flex;align-items:center;gap:8px;padding:6px;border:none;background:none;color:var(--tx1);font:500 12px/1.3 var(--font);text-align:left;border-radius:5px;text-decoration:none;width:100%}
+button.lv-item,a.lv-item{cursor:pointer}
+button.lv-item:hover,a.lv-item:hover{background:var(--bg3)}
+.lv-item.on{background:var(--accL)}
+.lv-item span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.lv-item em{font-style:normal;font-size:10.5px;color:var(--tx2);flex:none}
+.lv-own-pop .form-input{margin-top:8px}
+.lv-b{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;color:#fff;font:700 8.5px/1 var(--font);font-style:normal;flex:none}
+.lv-b.none{border:1.5px dashed var(--brd2)}
+.dt-sw-hdr .lv-b{margin-left:8px;width:18px;height:18px;vertical-align:middle}
+
+/* Owner badges on the lane labels */
+.lv-ob{position:absolute;z-index:3;display:flex;align-items:center;justify-content:center;border-radius:50%;border:1.5px solid rgba(255,255,255,.92);color:#fff;font:700 9px/1 var(--font);cursor:pointer;padding:0;letter-spacing:0;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.lv-ol{width:22px;height:22px;right:6px;bottom:6px}
+.collapsed .lv-ol{width:18px;height:18px;font-size:8px;bottom:4px}
+.sl-lbl-main{position:relative}
+.lv-om{width:22px;height:22px;left:calc(50% - 11px);top:6px;transform:rotate(180deg);writing-mode:horizontal-tb}
+.lv-os{width:17px;height:17px;font-size:7.5px;right:3px;bottom:3px}
+.ss-minimized .lv-os{width:14px;height:14px;font-size:6.5px;right:19px;bottom:2px}
+.lv-add{background:rgba(255,255,255,.14);border:1.5px dashed rgba(255,255,255,.75);box-shadow:none;opacity:0;font-size:12px;font-weight:500}
+.sl-lbl:hover .lv-ol.lv-add,.sl-lbl-main:hover .lv-om.lv-add,.sl-sub-lbl:hover .lv-os.lv-add,.lv-add:focus-visible{opacity:1}
+@media (hover:none){.lv-add{opacity:.6}}
+
+/* Other people */
+#lv-cursors{position:fixed;inset:0;pointer-events:none;z-index:540;overflow:hidden}
+.lv-cur{position:absolute;left:0;top:0;transition:transform .09s linear,opacity .4s;will-change:transform}
+.lv-cur.lv-now{transition:opacity .4s}
+.lv-cur svg{display:block}
+.lv-cur span{position:absolute;left:13px;top:15px;padding:2px 6px;border-radius:3px 8px 8px 8px;color:#fff;font:600 10.5px/1.35 var(--font);white-space:nowrap;max-width:160px;overflow:hidden;text-overflow:ellipsis}
+.lv-cur.lv-idle{opacity:.4}
+.lv-sel{position:absolute;inset:-3px;border:2px solid;border-radius:5px;pointer-events:none}
+.lv-sel span{position:absolute;left:-2px;bottom:100%;margin-bottom:1px;padding:1px 5px;border-radius:3px 3px 3px 0;color:#fff;font:600 9px/1.35 var(--font);white-space:nowrap}
+.lv-sel span.under{bottom:auto;top:100%;margin:1px 0 0;border-radius:0 3px 3px 3px}
+#dt-body tr.lv-dr td:first-child{box-shadow:inset 4px 0 0 var(--lv)}
+body.lv-present #lv-cursors,body.lv-present .lv-ob,body.lv-present .lv-sel{display:none}
+
+/* Messages */
+.lv-card{position:absolute;z-index:80;left:50%;top:38%;transform:translate(-50%,-50%);width:min(420px,calc(100% - 32px));padding:22px 24px;background:var(--bg1);color:var(--tx1);border:1px solid var(--brd2);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+.lv-card-t{font-size:15px;font-weight:700}
+.lv-card p{margin-top:7px;font-size:12.5px;line-height:1.55;color:var(--tx2)}
+.lv-card .btn{margin-top:16px}
+.lv-spin{height:3px;margin-top:16px;border-radius:2px;background:linear-gradient(90deg,transparent,var(--acc),transparent);background-size:40% 100%;background-repeat:no-repeat;animation:lvSlide 1.1s linear infinite}
+@keyframes lvSlide{from{background-position:-60% 0}to{background-position:160% 0}}
+.lv-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 14px;background:var(--bg2);border-bottom:1px solid var(--warn);color:var(--tx1);font-size:12px}
+.lv-bar span{flex:1;min-width:200px;color:var(--tx2)}
+.lv-bar .btn{padding:5px 11px;font-size:11.5px}
+.lv-dlg p{font-size:12.5px;line-height:1.55;color:var(--tx2)}
+.lv-dlg p b{color:var(--tx1)}
+.lv-dlg ul{margin:10px 0 0 17px;font-size:12px;line-height:1.55;color:var(--tx2)}
+.lv-dlg li+li{margin-top:5px}
+.lv-link{display:flex;gap:7px;margin-top:12px}
+.lv-link .form-input{flex:1;min-width:0;font-family:var(--mono);font-size:11px}
+.lv-more-row{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:16px;padding-top:11px;border-top:1px solid var(--brd)}
+.lv-text{border:none;background:none;padding:3px 0;color:var(--acc);font:500 12px/1.4 var(--font);cursor:pointer}
+.lv-text:hover{text-decoration:underline}
+.lv-text.lv-danger{color:var(--danger);margin-left:auto}
+.lv-err{min-height:16px;margin-top:10px;font-size:12px;color:var(--danger)}
+.lv-share:focus-visible,.lv-chip:focus-visible,.lv-av:focus-visible,.lv-ob:focus-visible,.lv-item:focus-visible,.lv-c:focus-visible,.lv-text:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.lv-pulse{animation:none;box-shadow:0 0 0 3px var(--accL)}.lv-spin{animation-duration:3s}.lv-cur{transition:none}}
+@media (max-width:1180px){.lv-chip em{display:none}.lv-chip{max-width:130px}}
+@media print{.lv-top,#lv-cursors,.lv-ob,.lv-sel,.lv-bar,.lv-pop{display:none!important}}

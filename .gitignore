@@ -8,3 +8,7 @@
 # OS files
 .DS_Store
 Thumbs.db
+
+# Packages for local browser tests
+node_modules/
+tests/live/e2e/*.png
