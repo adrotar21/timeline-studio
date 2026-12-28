@@ -1,4 +1,10 @@
 /* Timeline Studio v0.44.25 — Edge case regression tests: 26 tests (81 assertions) covering pinned item scheduling/float/violations, scheduling pass convergence (1 topo-sorted pass always sufficient), zero-duration task behavior (documented float=1 bug from JS falsy 0 in forward pass), float>=0 invariant with independent violation detection, FF/SF float calculation (SF permissiveness, FF alignment), and load-state consistency (derived value round-trip). Also includes stale data regression tests from v0.44.24 (31 tests, 95 assertions). 27/27 test files, 464/464 assertions passing. */
+/* Hosted copies only: scripts may come from this site's own files and nowhere else, so text
+   inside a timeline can never run as code even if an escape is missed somewhere. Downloaded
+   copies (file://) skip it, because browsers disagree about what "self" means there. */
+if(typeof document!=='undefined'&&document.head&&typeof location!=='undefined'&&/^https?:$/.test(location.protocol)){
+  const m=document.createElement('meta');m.httpEquiv='Content-Security-Policy';m.content="script-src 'self'; object-src 'none'; base-uri 'self'";document.head.appendChild(m);
+}
 const U={
   id:()=>'id_'+Math.random().toString(36).substr(2,9),
   clamp:(v,lo,hi)=>Math.max(lo,Math.min(hi,v)),
@@ -9,6 +15,9 @@ const U={
   fmt(date,f){if(!date)return'';const d=date instanceof Date?date:new Date(date+'T12:00:00');if(isNaN(d))return'';const ms=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];const mf=['January','February','March','April','May','June','July','August','September','October','November','December'];const dd=d.getDate(),mm=d.getMonth(),yy=d.getFullYear();if(f&&f.startsWith('custom:')){let t=f.slice(7);t=t.replace(/YYYY/g,String(yy));t=t.replace(/YY/g,String(yy).slice(-2));t=t.replace(/MMMM/g,'\x01');t=t.replace(/MMM/g,'\x02');t=t.replace(/MM/g,String(mm+1).padStart(2,'0'));t=t.replace(/(?<![DM])M(?![MYa-z])/g,String(mm+1));t=t.replace(/DD/g,String(dd).padStart(2,'0'));t=t.replace(/(?<![DMY])D(?![DMY])/g,String(dd));t=t.replace(/\x01/g,mf[mm]);t=t.replace(/\x02/g,ms[mm]);return t}switch(f){case'MM/DD/YYYY':return`${String(mm+1).padStart(2,'0')}/${String(dd).padStart(2,'0')}/${yy}`;case'DD/MM/YYYY':return`${String(dd).padStart(2,'0')}/${String(mm+1).padStart(2,'0')}/${yy}`;case'YYYY-MM-DD':return U.iso(d);case'M/D':return`${mm+1}/${dd}`;case'MMM D':return`${ms[mm]} ${dd}`;case'MMM YYYY':return`${ms[mm]} ${yy}`;default:return`${ms[mm]} ${dd}, ${yy}`}},
   fmtDur(s,e,f){if(!s||!e)return'';const d=U.days(s,e);if(f==='weeks')return(d/7).toFixed(1)+'w';if(f==='months')return(d/30.44).toFixed(1)+'mo';return d+'d'},
   esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')},
+  /* Links that would run code instead of opening a page. Browsers ignore spaces and control characters in the scheme. */
+  badUrl(u){return/^(javascript|vbscript|data|blob|filesystem):/i.test(String(u||'').replace(/[\u0000-\u0020\u007f-\u00a0\u200b-\u200f\u2028\u2029\ufeff]/g,''))},
+  openUrl(u){if(!u)return;if(U.badUrl(u)){App.toast('This link can\'t be opened','error');return}window.open(u,'_blank','noopener')},
   deb(fn,ms){let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms)}},
   deep:o=>JSON.parse(JSON.stringify(o)),
   workDays(start,days){let d=new Date(start+'T12:00:00'),c=0;while(c<Math.abs(days)){d.setDate(d.getDate()+(days>0?1:-1));if(d.getDay()!==0&&d.getDay()!==6)c++}return U.iso(d)},
@@ -168,7 +177,7 @@ function _skEnc(o){
 function _skDec(o){
   if(Array.isArray(o))return o.map(_skDec);
   if(o&&typeof o==='object'){
-    const r={};for(const k in o)r[SK_R[k]||k]=_skDec(o[k]);return r;
+    const r={};for(const k of Object.keys(o))if(k!=='__proto__')r[SK_R[k]||k]=_skDec(o[k]);return r;
   }
   return o;
 }
@@ -212,7 +221,7 @@ const _TIER_CONFIG_DEFAULTS={
 };
 
 const App={
-  _version:'0.50.0',
+  _version:'0.51.0',
   _LICENSING_ENABLED:true, /* Kill switch: set false to bypass all tier gating — flip to true when ready to enforce */
   _tierConfig:null,_resolvedTier:'free',
   proj:newProj(),sel:[],slSel:[],_slSelManual:[],undoStack:[],redoStack:[],
@@ -373,7 +382,7 @@ const App={
     else{html+='<div class="mru-sep"></div><div class="mru-list">';
       list.forEach(e=>{
         const st=e._state||'nameonly';const isCur=!!e._isCurrent;
-        const tip=e.projectName?U.esc(U.esc(e.projectName)):'';/* twice: once for the attribute, once for the tooltip's own innerHTML */
+        const tip=e.projectName?U.esc(U.esc(e.projectName)):'';/* twice: once for the attribute, once for showTT(), which writes HTML */
         html+='<div class="mru-entry'+(isCur?' mru-current':'')+'" data-mru-id="'+U.esc(e.id)+'"'+(tip?' data-tooltip="'+tip+'"':'')+'>';
         if(e.handle)html+='<span class="mru-ext" data-mru-ext="'+U.esc(e.id)+'" data-tooltip="Open in new tab (right-click for options)">\u29C9</span>';
         html+='<span class="mru-name">'+U.esc(e.name)+'</span>';
@@ -471,7 +480,9 @@ const App={
       const file=await entry.handle.getFile();const text=await file.text();const proj=JSON.parse(text);
       const packed=this._packProj(proj);const encoded=_skEnc(packed);
       const json=JSON.stringify(encoded);const compressed=await this._compress(json);
-      const url=location.origin+location.pathname+'?mruFile='+encodeURIComponent(entry.handle.name)+'#p='+compressed;
+      /* One-time ticket: only a tab this browser opened itself may load as your own file (see _loadFromHash) */
+      const ticket=U.id()+U.id();try{localStorage.setItem('tls3_open_'+ticket,'1')}catch(e){}
+      const url=location.origin+location.pathname+'?mruFile='+encodeURIComponent(entry.handle.name)+'&t='+ticket+'#p='+compressed;
       if(url.length>11500){this.toast('Project too large to open in a new tab','error',4000);return}
       if(asWindow){window.open(url,'_blank','width=1200,height=800,menubar=no,toolbar=no')}
       else{window.open(url,'_blank')}
@@ -658,20 +669,58 @@ const App={
     });
   },
 
-  /* Make a loaded project safe to draw. Files, share links and live timelines can come
-     from someone else, and many values (ids, colors, dates, formats) are written straight
-     into HTML. Free text is escaped where it is drawn; everything else must not contain
-     HTML characters, and links must not run code. Normal projects pass through unchanged. */
-  _CLEAN_TEXT:new Set(['name','owner','notes','desc','shortName','defaultFolder']),
-  _cleanProj(o,key){
-    if(typeof o==='string'){
-      if(this._CLEAN_TEXT.has(key))return o;
-      if(key==='url')return /^[\s\u0000-\u001f]*(javascript|data|vbscript|blob|file)[\s\u0000-\u001f]*:/i.test(o)?'':o;
-      return key==='dateFormat'?o.replace(/[<>"&`]/g,''):o.replace(/[<>"'&`]/g,'');
-    }
-    if(o&&typeof o==='object')for(const k of Object.keys(o)){const v=o[k];if(v&&typeof v==='object')this._cleanProj(v,Array.isArray(o)?key:k);else if(typeof v==='string'){const c=this._cleanProj(v,Array.isArray(o)?key:k);if(c!==v)o[k]=c}}
-    return o;
+  /* ── Safe loading (v0.49.3) ─────────────────────────────────────────
+     Files and share links can come from anyone. Every loaded project passes through here
+     before anything is drawn (migrate() calls it first), and imported rows do too.
+     - Free text (_CLEAN.text) is kept exactly as typed. It MUST be escaped with U.esc()
+       wherever it is written into HTML or SVG.
+     - Ids, colors and numbers must look like ids, colors and numbers. Ids are rewritten the
+       same way everywhere, so items, lanes and links still find each other.
+     - Links that would run code are emptied.
+     - Anything else (dates, formats, modes, unknown fields) loses characters that mean
+       something in HTML; the app never writes those there itself.
+     Projects made with the app come through unchanged. A new text field goes in _CLEAN.text. */
+  _CLEAN:{
+    text:new Set(['name','owner','notes','desc','shortName','emoji','dateFormat','defaultFolder']),
+    id:new Set(['id','swimlaneId','subSwimId','tttMilestoneId','status','deps','dependencies','ownerId']),
+    idKeys:new Set(['slStates','subs','people']),
+    color:new Set(['color','textColor','edgeTextColor','bgColor','headerColor','holidayColor','blankColor']),
+    num:new Set(['fontSize','headerFontSize','zoom','weekendOpacity','holidayOpacity','labelWidth','height','heightC','duration','progress','subRow','lag','_float','arrangeSimple','arrangeSpread','arrangePadding','arrangeDateWeight']),
+    lists:new Set(['deps','dependencies']),
+    maxDepth:20
   },
+  _cleanId(v){return v.replace(/[<>"'`&\\\u0000-\u001f]/g,c=>'_x'+c.charCodeAt(0).toString(16))},
+  _colorOk(v){return!/[<>"'`&;:{}\\\u0000-\u001f]/.test(v)&&!(v.match(/[\w-]*\s*\(/g)||[]).some(f=>!/^(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|var|calc|linear-gradient|radial-gradient|conic-gradient)\($/i.test(f))},
+  /* Returns the safe value for one field, or undefined to drop the field */
+  _cleanVal(v,key,depth){
+    const C=this._CLEAN;
+    if(typeof v==='string'){
+      if(C.text.has(key))return v;
+      if(key==='url')return U.badUrl(v)?'':v;
+      if(C.id.has(key))return this._cleanId(v);
+      if(C.color.has(key))return this._colorOk(v)?v:key==='color'?COLORS[0]:'';
+      if(C.num.has(key))return v===''||isFinite(v)?v:undefined;
+      return v.replace(/[<>"'`&]/g,'');
+    }
+    if(!v||typeof v!=='object')return v;
+    if(depth>C.maxDepth)return undefined;
+    if(!C.lists.has(key)&&(C.text.has(key)||key==='url'))return'';
+    if(!C.lists.has(key)&&(C.id.has(key)||C.color.has(key)||C.num.has(key)))return undefined;
+    if(Array.isArray(v)){
+      for(let i=0;i<v.length;i++){const c=this._cleanVal(v[i],C.lists.has(key)&&typeof v[i]!=='string'?'':key,depth+1);if(c!==v[i])v[i]=c===undefined?null:c}
+      return v;
+    }
+    const byId=C.idKeys.has(key);
+    for(const k of Object.keys(v)){
+      if(k==='__proto__'){delete v[k];continue}
+      const c=this._cleanVal(v[k],byId?'':k,depth+1),nk=byId?this._cleanId(k):k;
+      if(nk!==k)delete v[k];
+      if(c===undefined)delete v[nk];else if(nk!==k||c!==v[k])v[nk]=c;
+    }
+    return v;
+  },
+  _cleanProj(o){return this._cleanVal(o,'',0)},
+
   migrate(){
     this._cleanProj(this.proj);
     const p=this.proj;
@@ -879,7 +928,8 @@ const App={
       this.proj=_skDec(parsed);
       /* F56: Check if this is a local MRU open (not a remote share link) */
       const params=new URLSearchParams(location.search);
-      const mruFile=params.get('mruFile');
+      let mruFile=params.get('mruFile');
+      if(mruFile){const k='tls3_open_'+params.get('t');let own=false;try{own=localStorage.getItem(k)==='1';localStorage.removeItem(k)}catch(e){}if(!own)mruFile=null}
       if(mruFile){this._shareMode=false;this._mruLinkFile=mruFile}
       else{this._shareMode=true}
       this._fileHandle=null;
@@ -1687,7 +1737,7 @@ const App={
     p.autoRange=true;return p},
 
   _ttT:null,
-  showTT(el,text){clearTimeout(this._ttT);this._ttT=setTimeout(()=>{const tt=this.$.tooltip;if(text.includes('<'))tt.innerHTML=text;else tt.textContent=text;tt.classList.remove('hidden');const r=el.getBoundingClientRect();tt.style.left=Math.min(r.left,window.innerWidth-270)+'px';tt.style.top=(r.bottom+5)+'px';requestAnimationFrame(()=>tt.classList.add('visible'))},500)},
+  showTT(el,text){clearTimeout(this._ttT);this._ttT=setTimeout(()=>{const tt=this.$.tooltip;if(/<|&(amp|lt|gt|quot);/.test(text))tt.innerHTML=text;else tt.textContent=text;tt.classList.remove('hidden');const r=el.getBoundingClientRect();tt.style.left=Math.min(r.left,window.innerWidth-270)+'px';tt.style.top=(r.bottom+5)+'px';requestAnimationFrame(()=>tt.classList.add('visible'))},500)},
   hideTT(){clearTimeout(this._ttT);const tt=this.$.tooltip;tt.classList.remove('visible');setTimeout(()=>tt.classList.add('hidden'),150)},
 
   updateStatus(){
@@ -2186,14 +2236,14 @@ const App={
       let list=`<table style="width:100%;border-collapse:collapse"><tr style="background:var(--bg2);font-weight:600;font-size:10px"><td style="padding:4px 6px">Item</td><td style="padding:4px 6px">Duration</td><td style="padding:4px 6px">Start</td><td style="padding:4px 6px">End</td><td style="padding:4px 6px;text-align:right">Shift</td></tr>`;
       changes.forEach(c=>{
         const durLabel=c.type==='task'?`${c.duration}d <span style="color:var(--tx3)">${c.durMode==='work'?'work':'cal'}${c.durMode==='work'&&c.calDays?` <span style="opacity:.6">(${c.calDays}d cal)</span>`:''}</span>`:'—';
-        const endOld=c.type==='task'?U.fmt(c.oldEnd,f):'';
-        const endNew=c.type==='task'?U.fmt(c.newEnd,f):'';
+        const endOld=c.type==='task'?U.esc(U.fmt(c.oldEnd,f)):'';
+        const endNew=c.type==='task'?U.esc(U.fmt(c.newEnd,f)):'';
         const endChanged=c.oldEnd!==c.newEnd;
         const startChanged=c.oldStart!==c.newStart;
         list+=`<tr style="border-top:1px solid var(--brd)">
           <td style="padding:4px 6px">${U.esc(c.name)}${c.modeChanged?' <span style="font-size:9px;background:rgba(46,134,171,.15);color:var(--acc);padding:1px 4px;border-radius:3px">→ work</span>':''}</td>
           <td style="padding:4px 6px;font-size:10px">${durLabel}</td>
-          <td style="padding:4px 6px;font-size:10px">${startChanged?`<span style="color:var(--tx3);text-decoration:line-through">${U.fmt(c.oldStart,f)}</span> → ${U.fmt(c.newStart,f)}`:U.fmt(c.newStart,f)}</td>
+          <td style="padding:4px 6px;font-size:10px">${startChanged?`<span style="color:var(--tx3);text-decoration:line-through">${U.esc(U.fmt(c.oldStart,f))}</span> → ${U.esc(U.fmt(c.newStart,f))}`:U.esc(U.fmt(c.newStart,f))}</td>
           <td style="padding:4px 6px;font-size:10px">${endChanged?`<span style="color:var(--tx3);text-decoration:line-through">${endOld}</span> → ${endNew}`:endNew||'—'}</td>
           <td style="padding:4px 6px;text-align:right;color:${c.shift>0?'var(--danger)':c.shift<0?'var(--acc)':'var(--tx3)'}">${c.shift?((c.shift>0?'+':'')+c.shift+'d'):'—'}</td></tr>`
       });
@@ -3464,7 +3514,7 @@ const App={
       if(lks.length){
         lkRow.style.display='';
         lkInfo.innerHTML=`<span>${lks.length} link${lks.length===1?'':'s'}</span><button class="pab" id="sl-fmt-lk-open" style="font-size:9px;padding:1px 6px" title="Open primary URL link">🌐 Open</button><button class="pab" id="sl-fmt-lk-edit" style="font-size:9px;padding:1px 6px">Edit…</button>`;
-        document.getElementById('sl-fmt-lk-open')?.addEventListener('click',()=>{if(lks[0]?.url)window.open(lks[0].url,'_blank')});
+        document.getElementById('sl-fmt-lk-open')?.addEventListener('click',()=>{U.openUrl(lks[0]?.url)});
         document.getElementById('sl-fmt-lk-edit')?.addEventListener('click',()=>{this._hideSlFmtPopover();const sl=this.gs(first.slId);if(sl)this.showSwM(sl)});
       }else{lkRow.style.display='none';lkInfo.innerHTML=''}
     }
@@ -3759,14 +3809,14 @@ const App={
     if(!items.length){this.toast('No URL links on selected items','error');return}
     const urls=items.map(i=>i.links[0].url).filter(Boolean);
     if(urls.length>5&&!confirm(`Open ${urls.length} URL links in new tabs?`))return;
-    urls.forEach(u=>window.open(u,'_blank'));
+    urls.forEach(u=>U.openUrl(u));
   },
   openAllLinks(){
     const items=this.sel.map(id=>this.gi(id)).filter(i=>i&&i.links&&i.links.length);
     if(!items.length){this.toast('No URL links on selected items','error');return}
     const urls=items.flatMap(i=>i.links.map(lk=>lk.url)).filter(Boolean);
     if(urls.length>5&&!confirm(`This will open ${urls.length} URL links in new tabs. Continue?`))return;
-    urls.forEach(u=>window.open(u,'_blank'));
+    urls.forEach(u=>U.openUrl(u));
   },
 
   /* Bulk URL Links modal */
@@ -3869,7 +3919,7 @@ const App={
       inp.oninput=()=>{if(this._tmpSlLinks[+inp.dataset.i])this._tmpSlLinks[+inp.dataset.i].url=inp.value};
       inp.onblur=()=>{const li=+inp.dataset.i;if(!this._tmpSlLinks[li])return;let u=inp.value.trim();if(u&&!/^[a-z]+:\/\//i.test(u)){u='https://'+u;inp.value=u;this._tmpSlLinks[li].url=u}if(u&&!this._tmpSlLinks[li].name){try{this._tmpSlLinks[li].name=new URL(u).hostname.replace(/^www\./,'')}catch(e){}this.renderSlLinks()}}
     });
-    el.querySelectorAll('.sw-lk-open').forEach(b=>{b.onclick=()=>{const lk=this._tmpSlLinks[+b.dataset.i];if(lk?.url)window.open(lk.url,'_blank')}});
+    el.querySelectorAll('.sw-lk-open').forEach(b=>{b.onclick=()=>{const lk=this._tmpSlLinks[+b.dataset.i];U.openUrl(lk?.url)}});
     el.querySelectorAll('.sw-lk-copy').forEach(b=>{b.onclick=()=>{const lk=this._tmpSlLinks[+b.dataset.i];if(lk?.url){navigator.clipboard.writeText(lk.url);this.toast('URL copied')}}});
     el.querySelectorAll('.sw-lk-del').forEach(b=>{b.onclick=()=>{this._tmpSlLinks.splice(+b.dataset.i,1);this.renderSlLinks()}});
     const addBtn=document.getElementById('btn-sw-link-add');
@@ -4085,13 +4135,13 @@ const App={
       dH+=`<div style="border:1px solid var(--brd);border-radius:4px;overflow:hidden">`;
       deletedMap.forEach((items,sd)=>{
         dH+=`<div class="status-impact-row" data-del-id="${sd.id}" style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--brd);font-size:11px">`;
-        dH+=`<span>${sd.emoji||''}</span>`;
+        dH+=`<span>${U.esc(sd.emoji)}</span>`;
         dH+=`<span style="font-weight:600">"${U.esc(sd.name)}"</span>`;
         dH+=`<span style="color:var(--tx3)">— ${items.length} item${items.length===1?'':'s'}</span>`;
         dH+=`<span style="margin-left:auto;font-size:10px;color:var(--tx3)">Move to:</span>`;
         dH+=`<select class="si-move-sel form-input" data-del-id="${sd.id}" style="width:auto;font-size:10px;padding:2px 4px">`;
         dH+=`<option value="">(None)</option>`;
-        remaining.forEach(rs=>{dH+=`<option value="${rs.id}">${rs.emoji} ${U.esc(rs.name)}</option>`});
+        remaining.forEach(rs=>{dH+=`<option value="${rs.id}">${U.esc(rs.emoji)} ${U.esc(rs.name)}</option>`});
         dH+=`</select>`;
         dH+=`</div>`;
       });
@@ -4102,7 +4152,7 @@ const App={
         dH+=`<span>Bulk: Move all deleted items to:</span>`;
         dH+=`<select id="si-bulk-move" class="form-input" style="width:auto;font-size:10px;padding:2px 4px">`;
         dH+=`<option value="">(None)</option>`;
-        remaining.forEach(rs=>{dH+=`<option value="${rs.id}">${rs.emoji} ${U.esc(rs.name)}</option>`});
+        remaining.forEach(rs=>{dH+=`<option value="${rs.id}">${U.esc(rs.emoji)} ${U.esc(rs.name)}</option>`});
         dH+=`</select>`;
         dH+=`</div>`;
       }
@@ -4118,7 +4168,7 @@ const App={
       mH+=`<div style="border:1px solid var(--brd);border-radius:4px;overflow:hidden;opacity:.6">`;
       modifiedList.forEach(({sd,changes,count})=>{
         mH+=`<div style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--brd);font-size:11px;color:var(--tx3)">`;
-        mH+=`<span>${sd.emoji||''}</span>`;
+        mH+=`<span>${U.esc(sd.emoji)}</span>`;
         mH+=`<span style="font-weight:600">"${U.esc(sd.name)}"</span>`;
         mH+=`<span>— ${changes.join(', ')}</span>`;
         mH+=`<span style="margin-left:auto">${count} item${count===1?'':'s'}</span>`;
@@ -5102,6 +5152,7 @@ const App={
     const hasRowMapping=this._impMappings.some(m=>m.tgtField==='Row')||this._impOverloads.some(ov=>ov.tgtField==='Row');
     if(!hasRowMapping)this._autoLayoutItems(newItems);
     /* Pass 3: Finalize */
+    this._cleanProj(newItems);
     newItems.forEach(it=>this.proj.items.push(it));
     if(this.proj.autoSortSwimlanes)this._sortSwimlanesGravity();
     if(this.proj.autoRange)this.autoRange();
@@ -5298,7 +5349,7 @@ const App={
     const holHint=document.getElementById('hol-shading-empty-hint');if(holHint)holHint.classList.toggle('hidden',p.holidays.length>0);
     if(!p.holidays.length){list.innerHTML='<div style="padding:8px;color:var(--tx3);text-align:center">No holidays — use + Add or Import to add</div>';return}
     list.innerHTML=p.holidays.map((h,i)=>{
-      const rangeStr=h.start===h.end?U.fmt(h.start,p.dateFormat):`${U.fmt(h.start,p.dateFormat)} – ${U.fmt(h.end,p.dateFormat)}`;
+      const rangeStr=U.esc(h.start===h.end?U.fmt(h.start,p.dateFormat):`${U.fmt(h.start,p.dateFormat)} – ${U.fmt(h.end,p.dateFormat)}`);
       const saChecked=h.schedAround!==false?'checked':'';
       return`<div class="hol-row" style="display:flex;align-items:center;justify-content:space-between;padding:3px 6px;border-bottom:1px solid var(--bd)"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${U.esc(h.name)}">${U.esc(h.name)}</span><span style="color:var(--tx3);margin:0 8px;white-space:nowrap">${rangeStr}</span><label style="display:flex;align-items:center;gap:3px;font-size:9px;color:var(--tx3);white-space:nowrap;cursor:pointer" title="When enabled, Propagate and Auto-Schedule will skip this holiday"><input type="checkbox" class="hol-sched" data-hi="${i}" ${saChecked} style="margin:0">Sched</label><button class="hol-del" data-hi="${i}" style="background:none;border:none;cursor:pointer;color:#e55;font-size:12px;padding:0 2px;margin-left:4px" title="Remove" type="button">✕</button></div>`
     }).join('');
@@ -5370,7 +5421,7 @@ const App={
       inp.onblur=function(){const ss=App._findSubSwim(this.dataset.ssid);const li=+this.dataset.li;if(!ss||!ss.links[li])return;let u=this.value.trim();if(u&&!/^[a-z]+:\/\//i.test(u)){u='https://'+u;this.value=u;ss.links[li].url=u}if(u&&!ss.links[li].name){try{ss.links[li].name=new URL(u).hostname.replace(/^www\./,'')}catch(e){}}if(u){this.style.borderColor='#2ea043';setTimeout(()=>{this.style.borderColor=''},800)}App.autoSave()}
     });
     /* Wire — open/delete buttons */
-    el.querySelectorAll('.stg-lk-open').forEach(b=>{b.onclick=()=>{if(b.dataset.url)window.open(b.dataset.url,'_blank')}});
+    el.querySelectorAll('.stg-lk-open').forEach(b=>{b.onclick=()=>{U.openUrl(b.dataset.url)}});
     el.querySelectorAll('.stg-lk-del').forEach(b=>{b.onclick=()=>{const it=this.gi(b.dataset.iid);if(it){this.snap();it.links.splice(+b.dataset.li,1);this.sched();this.autoSave();this.renderSettingsLinks()}}});
     el.querySelectorAll('.stg-sl-lk-del').forEach(b=>{b.onclick=()=>{const sl=this.gs(b.dataset.slid);if(sl){this.snap();sl.links.splice(+b.dataset.li,1);this.sched();this.autoSave();this.renderSettingsLinks()}}});
     el.querySelectorAll('.stg-ss-lk-del').forEach(b=>{b.onclick=()=>{const ss=this._findSubSwim(b.dataset.ssid);if(ss){this.snap();ss.links.splice(+b.dataset.li,1);this.sched();this.autoSave();this.renderSettingsLinks()}}});
@@ -5378,7 +5429,7 @@ const App={
       const allUrls=[];p.items.forEach(i=>(i.links||[]).forEach(lk=>{if(lk.url)allUrls.push(lk.url)}));p.swimlanes.forEach(sl=>{(sl.links||[]).forEach(lk=>{if(lk.url)allUrls.push(lk.url)});(sl.subSwimlanes||[]).forEach(ss=>{(ss.links||[]).forEach(lk=>{if(lk.url)allUrls.push(lk.url)})})});
       if(!allUrls.length){this.toast('No URL links','error');return}
       if(allUrls.length>5&&!confirm(`Open ${allUrls.length} URL links in new tabs?`))return;
-      allUrls.forEach(u=>window.open(u,'_blank'));
+      allUrls.forEach(u=>U.openUrl(u));
     });
     document.getElementById('stg-lk-copy-all')?.addEventListener('click',()=>{
       const lines=[];p.items.forEach(i=>(i.links||[]).forEach(lk=>{lines.push(`${lk.name||'Untitled'}: ${lk.url}`)}));p.swimlanes.forEach(sl=>{(sl.links||[]).forEach(lk=>{lines.push(`${lk.name||'Untitled'}: ${lk.url}`)});(sl.subSwimlanes||[]).forEach(ss=>{(ss.links||[]).forEach(lk=>{lines.push(`${lk.name||'Untitled'}: ${lk.url}`)})})});
@@ -5510,7 +5561,7 @@ const App={
     h+=`<div class="pr"><label><input type="checkbox" id="bp-hidden" ${items.every(i=>i.hidden)?'checked':''}> Hidden</label></div>
       <div class="pr"><label><input type="checkbox" id="bp-pin" ${items.every(i=>i.pinned)?'checked':''}> 📌 Pin Date</label>
         <div style="font-size:9.5px;color:var(--tx3);margin-top:2px;line-height:1.4">Pinned items are protected from Propagate and auto-scheduling.</div></div>
-      <div class="pr"><label>Status</label><select id="bp-status"><option value="_keep">(Keep current)</option>${(this.proj.statusDefs||[]).map(sd=>`<option value="${sd.id}">${sd.id==='blank'?'(None)':(sd.emoji?sd.emoji+' ':'')+U.esc(sd.name)}</option>`).join('')}</select></div></div>`;
+      <div class="pr"><label>Status</label><select id="bp-status"><option value="_keep">(Keep current)</option>${(this.proj.statusDefs||[]).map(sd=>`<option value="${sd.id}">${sd.id==='blank'?'(None)':(sd.emoji?U.esc(sd.emoji)+' ':'')+U.esc(sd.name)}</option>`).join('')}</select></div></div>`;
 
     h+=`<div class="ps"><div class="ps-t">Date Display</div>
       <div class="pr"><label>Format</label><select id="bp-df"><option value="">Global</option>${['MMM D, YYYY','MM/DD/YYYY','DD/MM/YYYY','YYYY-MM-DD','M/D','MMM D','MMM YYYY'].map(f=>`<option value="${f}">${f}</option>`).join('')}</select></div>
@@ -5562,10 +5613,10 @@ const App={
     const sDefs=p.statusDefs||[];
     let h=`<div class="ps"><div class="ps-t">General</div>
       <div class="pr"><label>Name</label><input type="text" id="pp-nm" value="${U.esc(it.name)}"></div>
-      <div class="pr"><label>Status</label><div style="display:flex;gap:4px;align-items:center"><select id="pp-status" style="flex:1">${sDefs.map(sd=>`<option value="${sd.id}" ${sd.id===(it.status||'blank')?'selected':''}>${sd.id==='blank'?'(None)':(sd.emoji?sd.emoji+' ':'')+U.esc(sd.name)}</option>`).join('')}</select><button id="pp-status-gear" class="pab" style="padding:2px 6px;font-size:12px" title="Configure statuses in Settings">⚙</button></div></div>`;
+      <div class="pr"><label>Status</label><div style="display:flex;gap:4px;align-items:center"><select id="pp-status" style="flex:1">${sDefs.map(sd=>`<option value="${sd.id}" ${sd.id===(it.status||'blank')?'selected':''}>${sd.id==='blank'?'(None)':(sd.emoji?U.esc(sd.emoji)+' ':'')+U.esc(sd.name)}</option>`).join('')}</select><button id="pp-status-gear" class="pab" style="padding:2px 6px;font-size:12px" title="Configure statuses in Settings">⚙</button></div></div>`;
     if(sDef){
       h+=`<div class="pr pp-status-detail" style="margin-top:-4px;padding:2px 0 2px 4px"><span style="font-size:10px;color:var(--tx3);font-style:italic">${U.esc(sDef.desc||'')}</span>`;
-      if(it.statusDate)h+=`<span style="font-size:9px;color:var(--tx3);display:block;margin-top:1px">Updated: ${U.fmt(it.statusDate,p.dateFormat)}</span>`;
+      if(it.statusDate)h+=`<span style="font-size:9px;color:var(--tx3);display:block;margin-top:1px">Updated: ${U.esc(U.fmt(it.statusDate,p.dateFormat))}</span>`;
       h+=`</div>`;
     }
     h+=`<div class="pr"><label>Owner</label><input type="text" id="pp-owner" value="${U.esc(it.owner||'')}" placeholder="Responsible person"></div>
@@ -5599,7 +5650,7 @@ const App={
     h+=`<div class="pr"><label>Label Pos</label><div class="lp-grid"><div class="lp-btn" data-v=""></div><div class="lp-btn ${it.labelPosition==='top'?'active':''}" data-v="top">T</div><div class="lp-btn" data-v=""></div><div class="lp-btn ${it.labelPosition==='left'?'active':''}" data-v="left">L</div><div class="lp-btn ${it.labelPosition==='center'?'active':''}" data-v="center">M</div><div class="lp-btn ${it.labelPosition==='right'?'active':''}" data-v="right">R</div><div class="lp-btn" data-v=""></div><div class="lp-btn ${it.labelPosition==='bottom'?'active':''}" data-v="bottom">B</div><div class="lp-btn" data-v=""></div></div></div></div>`;
 
     h+=`<div class="ps"><div class="ps-t">Date Display</div>
-      <div class="pr"><label>Format</label><select id="pp-df"><option value="">Global (${p.dateFormat.startsWith('custom:')?p.dateFormat.slice(7):p.dateFormat})</option>${['MMM D, YYYY','MM/DD/YYYY','DD/MM/YYYY','YYYY-MM-DD','M/D','MMM D','MMM YYYY'].map(f=>`<option value="${f}" ${f===it.dateFormat?'selected':''}>${f}</option>`).join('')}</select></div>`;
+      <div class="pr"><label>Format</label><select id="pp-df"><option value="">Global (${U.esc(p.dateFormat.startsWith('custom:')?p.dateFormat.slice(7):p.dateFormat)})</option>${['MMM D, YYYY','MM/DD/YYYY','DD/MM/YYYY','YYYY-MM-DD','M/D','MMM D','MMM YYYY'].map(f=>`<option value="${f}" ${f===it.dateFormat?'selected':''}>${f}</option>`).join('')}</select></div>`;
     if(it.type==='milestone')h+=`<div class="pr"><label><input type="checkbox" id="pp-sd" ${it.showDate!==false?'checked':''}> Show Date Label</label></div>`;
     if(it.type==='task')h+=`<div class="pr"><label><input type="checkbox" id="pp-ssd" ${it.showStartDate?'checked':''}> Start Date (left edge)</label></div><div class="pr"><label><input type="checkbox" id="pp-sed" ${it.showEndDate?'checked':''}> End Date (right edge)</label></div><div class="pr"><label><input type="checkbox" id="pp-sdur" ${it.showDuration?'checked':''}> Duration</label></div><div class="pr"><label><input type="checkbox" id="pp-sown" ${it.showOwner?'checked':''}> Owner</label></div><div class="pr"><label>Dur Fmt</label><select id="pp-durfmt"><option value="days" ${it.durationFmt==='days'?'selected':''}>Days</option><option value="weeks" ${it.durationFmt==='weeks'?'selected':''}>Weeks</option><option value="months" ${it.durationFmt==='months'?'selected':''}>Months</option></select></div>`;
     else h+=`<div class="pr"><label><input type="checkbox" id="pp-sown" ${it.showOwner?'checked':''}> Owner</label></div>`;
@@ -5758,9 +5809,9 @@ const App={
       inp.oninput=function(){const li=+this.dataset.li;if(it.links[li])it.links[li].url=this.value;App.autoSave()};
       inp.onblur=function(){const li=+this.dataset.li;if(!it.links[li])return;let u=this.value.trim();if(u&&!/^[a-z]+:\/\//i.test(u)){u='https://'+u;this.value=u;it.links[li].url=u}if(u&&!it.links[li].name){try{it.links[li].name=new URL(u).hostname.replace(/^www\./,'')}catch(e){}}const doFlash=!!u;App.autoSave();App.renderPanel(it);if(doFlash){setTimeout(()=>{const el=App.$.panel_body.querySelector(`.link-url[data-li="${li}"]`);if(el){el.style.borderColor='#2ea043';setTimeout(()=>{el.style.borderColor=''},800)}},30)}}
     });
-    this.$.panel_body.querySelectorAll('.link-open').forEach(b=>{b.onclick=()=>{const lk=it.links[+b.dataset.li];if(lk?.url)window.open(lk.url,'_blank');else App.toast('No URL','error')}});
+    this.$.panel_body.querySelectorAll('.link-open').forEach(b=>{b.onclick=()=>{const lk=it.links[+b.dataset.li];if(lk?.url)U.openUrl(lk.url);else App.toast('No URL','error')}});
     this.$.panel_body.querySelectorAll('.link-copy').forEach(b=>{b.onclick=()=>{const lk=it.links[+b.dataset.li];if(lk?.url){navigator.clipboard.writeText(lk.url);App.toast('URL copied')}else App.toast('No URL','error')}});
-    this.$.panel_body.querySelectorAll('.link-embed').forEach(b=>{b.onclick=()=>{const lk=it.links[+b.dataset.li];if(!lk?.url){App.toast('No URL','error');return}const name=lk.name||lk.url;const html=`<a href="${U.esc(lk.url)}">${U.esc(name)}</a>`;const text=`${name} (${lk.url})`;try{navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([text],{type:'text/plain'})})]);App.toast('Embedded link copied')}catch(e){navigator.clipboard.writeText(text);App.toast('Link copied as text')}}});
+    this.$.panel_body.querySelectorAll('.link-embed').forEach(b=>{b.onclick=()=>{const lk=it.links[+b.dataset.li];if(!lk?.url){App.toast('No URL','error');return}const name=lk.name||lk.url;const html=`<a href="${U.badUrl(lk.url)?'':U.esc(lk.url)}">${U.esc(name)}</a>`;const text=`${name} (${lk.url})`;try{navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([text],{type:'text/plain'})})]);App.toast('Embedded link copied')}catch(e){navigator.clipboard.writeText(text);App.toast('Link copied as text')}}});
     this.$.panel_body.querySelectorAll('.link-del').forEach(b=>{b.onclick=()=>{up(()=>it.links.splice(+b.dataset.li,1));App.renderPanel(it)}});
     this.$.panel_body.querySelectorAll('.link-mv').forEach(b=>{b.onclick=()=>{const li=+b.dataset.li,dir=+b.dataset.dir,ni=li+dir;if(ni<0||ni>=it.links.length)return;up(()=>{[it.links[li],it.links[ni]]=[it.links[ni],it.links[li]]});App.renderPanel(it)}});
     q('pp-link-add')?.addEventListener('click',()=>{up(()=>it.links.push({name:'',url:''}));App.renderPanel(it);setTimeout(()=>{const urls=App.$.panel_body.querySelectorAll('.link-url');if(urls.length)urls[urls.length-1].focus()},50)});
@@ -6086,21 +6137,21 @@ const App={
       if(it.progress>0){h+=`<div class="tl-task-prog" style="width:${it.progress}%"></div>`;if(w>30)h+=`<div class="tl-task-pct">${it.progress}%</div>`}
       if(!p.locked){h+=`<div class="tl-task-rs tl-task-rs-l" data-iid="${it.id}" data-side="left"></div><div class="tl-task-rs tl-task-rs-r" data-iid="${it.id}" data-side="right"></div>`}
       h+=`</div>`;
-      if(it.showStartDate)h+=`<div class="tl-edge-label tl-edge-left" style="color:${etc};font-size:${Math.max(8,fs-1)}px">${U.fmt(it.startDate,fmt)}</div>`;
-      if(it.showEndDate)h+=`<div class="tl-edge-label tl-edge-right" style="color:${etc};font-size:${Math.max(8,fs-1)}px">${U.fmt(it.endDate,fmt)}</div>`;
+      if(it.showStartDate)h+=`<div class="tl-edge-label tl-edge-left" style="color:${etc};font-size:${Math.max(8,fs-1)}px">${U.esc(U.fmt(it.startDate,fmt))}</div>`;
+      if(it.showEndDate)h+=`<div class="tl-edge-label tl-edge-right" style="color:${etc};font-size:${Math.max(8,fs-1)}px">${U.esc(U.fmt(it.endDate,fmt))}</div>`;
     }else{const ic=ICONS.find(i=>i.id===it.iconType)||ICONS[0];h+=`<div class="tl-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="${renderColor}" stroke="${renderColor}" stroke-width="0.5"><path d="${ic.p}"/></svg></div>`}
     if(it.pinned){const pf=this._pinFlashIds&&this._pinFlashIds.has(it.id)?' pin-flash':'';h+=`<div class="tl-pin-badge${pf}">📌</div>`}
     /* URL link badge (editor only — NOT in export) */
     if(it.links&&it.links.length){const lkLeft=(sd&&sdShow&&sdPos==='bottom-left')?-16:-4;h+=`<div class="tl-link-badge" style="left:${lkLeft}px">🌐</div>`}
     /* Status badge (non-inline positions only) */
     if(sd&&sdShow&&sdPos!=='inline'){
-      if(sdMode==='emoji'){h+=`<div class="tl-status-badge tl-status-${sdPos}">${sd.emoji}</div>`}
+      if(sdMode==='emoji'){h+=`<div class="tl-status-badge tl-status-${sdPos}">${U.esc(sd.emoji)}</div>`}
       else if(sdMode==='shortName'){h+=`<div class="tl-status-badge tl-status-sn tl-status-${sdPos}" style="background:${sd.color}">${U.esc(sd.shortName)}</div>`}
       else if(sdMode==='text'){h+=`<div class="tl-status-badge tl-status-text tl-status-${sdPos}" style="color:${sd.color}">${U.esc(sd.name)}</div>`}
     }
     const lp=it.labelPosition||'right';
     if(useInline){
-      const inlineTxt=sdMode==='emoji'?sd.emoji:sdMode==='text'?U.esc(sd.name):`(${U.esc(sd.shortName)})`;
+      const inlineTxt=sdMode==='emoji'?U.esc(sd.emoji):sdMode==='text'?U.esc(sd.name):`(${U.esc(sd.shortName)})`;
       h+=`<div class="tl-label tl-label-${lp}"><span class="tl-name" style="font-size:${fs}px"><span style="color:${sd.color};font-weight:700">${inlineTxt}</span> <span style="color:${tc}">${U.esc(it.name)}</span></span>`;
     }else{
       h+=`<div class="tl-label tl-label-${lp}"><span class="tl-name" style="color:${tc};font-size:${fs}px">${U.esc(it.name)}</span>`;
@@ -6680,20 +6731,20 @@ const App={
           if(it.progress>0){const pw=w*(it.progress/100);svg+=`<rect x="${renderX}" y="${iy}" width="${pw}" height="${barH}" rx="4" fill="${eRenderColor}" opacity="${0.45*itemOp}"/>`;if(w>30)svg+=`<text x="${renderX+w/2}" y="${iy+barH/2+4}" fill="#fff" font-size="8" font-weight="700" text-anchor="middle" opacity="${0.9*itemOp}">${it.progress}%</text>`}
           /* Status badge (non-inline) */
           if(eSD&&eSDShow&&eSDPos!=='inline'){
-            if(eSDMode==='emoji'){const bx=eSDPos==='top-left'?renderX-4:renderX+w-4,by=eSDPos==='top-left'?iy+2:iy+barH+2;svg+=`<text x="${bx}" y="${by}" font-size="10" opacity="${itemOp}">${eSD.emoji}</text>`}
+            if(eSDMode==='emoji'){const bx=eSDPos==='top-left'?renderX-4:renderX+w-4,by=eSDPos==='top-left'?iy+2:iy+barH+2;svg+=`<text x="${bx}" y="${by}" font-size="10" opacity="${itemOp}">${U.esc(eSD.emoji)}</text>`}
             else if(eSDMode==='shortName'){const snW=this._mt(eSD.shortName,8,'700')+6,bx=eSDPos==='top-left'?renderX-4:renderX+w-snW+4,by=eSDPos==='top-left'?iy-4:iy+barH+2;svg+=`<rect x="${bx}" y="${by}" width="${snW}" height="12" rx="3" fill="${eSD.color}" opacity="${itemOp}"/><text x="${bx+snW/2}" y="${by+9}" fill="#fff" font-size="8" font-weight="700" text-anchor="middle" opacity="${itemOp}">${U.esc(eSD.shortName)}</text>`}
             else if(eSDMode==='text'){const bx=eSDPos==='top-left'?renderX-4:renderX+w+4,by=eSDPos==='top-left'?iy+4:iy+barH+10;svg+=`<text x="${bx}" y="${by}" fill="${eSD.color}" font-size="8" font-weight="600" opacity="${itemOp}">${U.esc(eSD.name)}</text>`}
           }
           /* Edge date labels */
-          if(it.showStartDate)svg+=`<text x="${renderX-4}" y="${iy+barH/2+fs*0.3}" fill="${etc}" font-size="${Math.max(8,fs-1)}" text-anchor="end" opacity="${itemOp}">${U.fmt(it.startDate,fmt)}</text>`;
-          if(it.showEndDate)svg+=`<text x="${renderX+w+4}" y="${iy+barH/2+fs*0.3}" fill="${etc}" font-size="${Math.max(8,fs-1)}" opacity="${itemOp}">${U.fmt(it.endDate,fmt)}</text>`;
+          if(it.showStartDate)svg+=`<text x="${renderX-4}" y="${iy+barH/2+fs*0.3}" fill="${etc}" font-size="${Math.max(8,fs-1)}" text-anchor="end" opacity="${itemOp}">${U.esc(U.fmt(it.startDate,fmt))}</text>`;
+          if(it.showEndDate)svg+=`<text x="${renderX+w+4}" y="${iy+barH/2+fs*0.3}" fill="${etc}" font-size="${Math.max(8,fs-1)}" opacity="${itemOp}">${U.esc(U.fmt(it.endDate,fmt))}</text>`;
           /* Name + secondary label */
           const lp=it.labelPosition||'right';
           const midY=iy+barH/2+fs*0.35;
           let dateStr='';
           {const parts=[];const hasOwner=it.showOwner&&it.owner;const hasDur=it.showDuration;const durTxt=hasDur?this._fmtDurLabel(it):'';if(hasOwner&&hasDur)parts.push(it.owner+' ('+durTxt+')');else if(hasOwner)parts.push(it.owner);else if(hasDur)parts.push(durTxt);dateStr=parts.join(' ')||''}
           /* Inline status prefix for export */
-          const eInlinePfx=eUseInline?(eSDMode==='emoji'?eSD.emoji+' ':eSDMode==='text'?U.esc(eSD.name)+' ':'('+U.esc(eSD.shortName)+') '):'';
+          const eInlinePfx=eUseInline?(eSDMode==='emoji'?U.esc(eSD.emoji)+' ':eSDMode==='text'?U.esc(eSD.name)+' ':'('+U.esc(eSD.shortName)+') '):'';
           if(lp==='right'){
             if(eInlinePfx){svg+=`<text x="${renderX+w+6}" y="${dateStr?midY-fs*0.35:midY}" font-size="${fs}" font-weight="600" opacity="${itemOp}"><tspan fill="${eSD.color}" font-weight="700">${eInlinePfx}</tspan><tspan fill="${tc}">${U.esc(it.name)}</tspan></text>`}
             else{svg+=`<text x="${renderX+w+6}" y="${dateStr?midY-fs*0.35:midY}" fill="${tc}" font-size="${fs}" font-weight="600" opacity="${itemOp}">${U.esc(it.name)}</text>`}
@@ -6725,7 +6776,7 @@ const App={
           svgItemXMap.set(it.id,{left:renderX-8,right:renderX+8,midY:iy+iconH/2});
           /* Status badge (non-inline) for milestone */
           if(eSD&&eSDShow&&eSDPos!=='inline'){
-            if(eSDMode==='emoji'){const bx=eSDPos==='top-left'?renderX-12:renderX+4,by=eSDPos==='top-left'?iy+2:iy+iconH+2;svg+=`<text x="${bx}" y="${by}" font-size="10" opacity="${itemOp}">${eSD.emoji}</text>`}
+            if(eSDMode==='emoji'){const bx=eSDPos==='top-left'?renderX-12:renderX+4,by=eSDPos==='top-left'?iy+2:iy+iconH+2;svg+=`<text x="${bx}" y="${by}" font-size="10" opacity="${itemOp}">${U.esc(eSD.emoji)}</text>`}
             else if(eSDMode==='shortName'){const snW=this._mt(eSD.shortName,8,'700')+6,bx=eSDPos==='top-left'?renderX-12:renderX+4,by=eSDPos==='top-left'?iy-4:iy+iconH+2;svg+=`<rect x="${bx}" y="${by}" width="${snW}" height="12" rx="3" fill="${eSD.color}" opacity="${itemOp}"/><text x="${bx+snW/2}" y="${by+9}" fill="#fff" font-size="8" font-weight="700" text-anchor="middle" opacity="${itemOp}">${U.esc(eSD.shortName)}</text>`}
             else if(eSDMode==='text'){const bx=eSDPos==='top-left'?renderX-12:renderX+12,by=eSDPos==='top-left'?iy+4:iy+iconH+10;svg+=`<text x="${bx}" y="${by}" fill="${eSD.color}" font-size="8" font-weight="600" opacity="${itemOp}">${U.esc(eSD.name)}</text>`}
           }
@@ -6733,7 +6784,7 @@ const App={
           const mMidY=iy+iconH/2+fs*0.35;
           let dateStr='';
           if(it.showDate!==false){const hasOwner=it.showOwner&&it.owner;dateStr=U.fmt(it.date,f);if(hasOwner)dateStr=it.owner+(dateStr?' · '+dateStr:'')}
-          const eInlinePfx=eUseInline?(eSDMode==='emoji'?eSD.emoji+' ':eSDMode==='text'?U.esc(eSD.name)+' ':'('+U.esc(eSD.shortName)+') '):'';
+          const eInlinePfx=eUseInline?(eSDMode==='emoji'?U.esc(eSD.emoji)+' ':eSDMode==='text'?U.esc(eSD.name)+' ':'('+U.esc(eSD.shortName)+') '):'';
           if(lp==='right'){if(eInlinePfx){svg+=`<text x="${renderX+12}" y="${dateStr?iy+fs*0.8:mMidY}" font-size="${fs}" font-weight="600" opacity="${itemOp}"><tspan fill="${eSD.color}" font-weight="700">${eInlinePfx}</tspan><tspan fill="${tc}">${U.esc(it.name)}</tspan></text>`}else{svg+=`<text x="${renderX+12}" y="${dateStr?iy+fs*0.8:mMidY}" fill="${tc}" font-size="${fs}" font-weight="600" opacity="${itemOp}">${U.esc(it.name)}</text>`};if(dateStr)svg+=`<text x="${renderX+12}" y="${iy+fs*0.8+fs}" fill="${tc}" font-size="${fs-1}" opacity="${0.6*itemOp}">${U.esc(dateStr)}</text>`}
           else if(lp==='left'){if(eInlinePfx){svg+=`<text x="${renderX-12}" y="${dateStr?iy+fs*0.8:mMidY}" font-size="${fs}" font-weight="600" text-anchor="end" opacity="${itemOp}"><tspan fill="${eSD.color}" font-weight="700">${eInlinePfx}</tspan><tspan fill="${tc}">${U.esc(it.name)}</tspan></text>`}else{svg+=`<text x="${renderX-12}" y="${dateStr?iy+fs*0.8:mMidY}" fill="${tc}" font-size="${fs}" font-weight="600" text-anchor="end" opacity="${itemOp}">${U.esc(it.name)}</text>`};if(dateStr)svg+=`<text x="${renderX-12}" y="${iy+fs*0.8+fs}" fill="${tc}" font-size="${fs-1}" text-anchor="end" opacity="${0.6*itemOp}">${U.esc(dateStr)}</text>`}
           else if(lp==='top'){if(eInlinePfx){svg+=`<text x="${renderX}" y="${iy-4-(dateStr?fs:0)}" font-size="${fs}" font-weight="600" text-anchor="middle" opacity="${itemOp}"><tspan fill="${eSD.color}" font-weight="700">${eInlinePfx}</tspan><tspan fill="${tc}">${U.esc(it.name)}</tspan></text>`}else{svg+=`<text x="${renderX}" y="${iy-4-(dateStr?fs:0)}" fill="${tc}" font-size="${fs}" font-weight="600" text-anchor="middle" opacity="${itemOp}">${U.esc(it.name)}</text>`};if(dateStr)svg+=`<text x="${renderX}" y="${iy-4}" fill="${tc}" font-size="${fs-1}" text-anchor="middle" opacity="${0.6*itemOp}">${U.esc(dateStr)}</text>`}
@@ -6874,7 +6925,7 @@ const App={
     const p=this.proj;
     if(this.$.flt_swim){const cur=this.$.flt_swim.value;let h='<option value="">Lane…</option>';p.swimlanes.forEach(sl=>{h+=`<option value="${sl.id}">${U.esc(sl.name)}</option>`});this.$.flt_swim.innerHTML=h;this.$.flt_swim.value=cur}
     if(this.$.flt_sub){const cur=this.$.flt_sub.value;let h='<option value="">Sub…</option>';const seen=new Set();p.swimlanes.forEach(sl=>{(sl.subSwimlanes||[]).forEach(ss=>{if(!seen.has(ss.id)){seen.add(ss.id);h+=`<option value="${ss.id}">${U.esc(ss.name)}</option>`}})});this.$.flt_sub.innerHTML=h;this.$.flt_sub.value=cur}
-    if(this.$.flt_status){const cur=this.$.flt_status.value;let h='<option value="">Status…</option><option value="_none">(No status)</option>';(p.statusDefs||[]).forEach(sd=>{if(sd.id==='blank')return;h+=`<option value="${sd.id}">${(sd.emoji?sd.emoji+' ':'')+U.esc(sd.name)}</option>`});this.$.flt_status.innerHTML=h;this.$.flt_status.value=cur}
+    if(this.$.flt_status){const cur=this.$.flt_status.value;let h='<option value="">Status…</option><option value="_none">(No status)</option>';(p.statusDefs||[]).forEach(sd=>{if(sd.id==='blank')return;h+=`<option value="${sd.id}">${(sd.emoji?U.esc(sd.emoji)+' ':'')+U.esc(sd.name)}</option>`});this.$.flt_status.innerHTML=h;this.$.flt_status.value=cur}
   },
   renderDT(){
     const p=this.proj;
@@ -6937,7 +6988,7 @@ const App={
           <td><input class="dt-in ${cLC}" type="date" data-f="startDate" value="${it.type==='milestone'?(it.date||''):(it.startDate||'')}" data-id="${it.id}" ${isCalc?'readonly':''}></td>
           <td><input class="dt-in ${cLC}" type="date" data-f="endDate" value="${it.endDate||''}" data-id="${it.id}" ${it.type==='milestone'||isCalc?'disabled':''}></td>
           <td><input class="dt-in" type="number" data-f="duration" value="${it.duration||''}" data-id="${it.id}" min="1" style="width:44px" ${it.type==='milestone'?'disabled':''}></td>
-          <td><select class="dt-sel dt-status-sel" data-f="status" data-id="${it.id}"><option value="">—</option>${(this.proj.statusDefs||[]).filter(sd=>sd.id!=='blank').map(sd=>`<option value="${sd.id}" ${sd.id===it.status?'selected':''}>${sd.emoji} ${U.esc(sd.shortName)}</option>`).join('')}</select></td>
+          <td><select class="dt-sel dt-status-sel" data-f="status" data-id="${it.id}"><option value="">—</option>${(this.proj.statusDefs||[]).filter(sd=>sd.id!=='blank').map(sd=>`<option value="${sd.id}" ${sd.id===it.status?'selected':''}>${U.esc(sd.emoji)} ${U.esc(sd.shortName)}</option>`).join('')}</select></td>
           <td><select class="dt-sel" data-f="swimlaneId" data-id="${it.id}">${p.swimlanes.map(s=>`<option value="${s.id}" ${s.id===it.swimlaneId?'selected':''}>${U.esc(s.name)}</option>`).join('')}</select></td>
           <td><select class="dt-sel" data-f="subSwimId" data-id="${it.id}"><option value="">—</option>${subSws.map(ss=>`<option value="${ss.id}" ${ss.id===it.subSwimId?'selected':''}>${U.esc(ss.name)}</option>`).join('')}</select></td>
           <td><input type="color" class="dt-clr" value="${it.color}" data-f="color" data-id="${it.id}"></td>
@@ -7094,7 +7145,7 @@ const App={
       const defs=this.proj.statusDefs||[];
       h+=`<div class="ctx-item${!it.status?' ctx-active':''}" data-dta="set-status" data-v="">(None)</div>`;
       defs.filter(sd=>sd.id!=='blank').forEach(sd=>{
-        h+=`<div class="ctx-item${sd.id===it.status?' ctx-active':''}" data-dta="set-status" data-v="${sd.id}">${sd.emoji} ${U.esc(sd.name)}</div>`;
+        h+=`<div class="ctx-item${sd.id===it.status?' ctx-active':''}" data-dta="set-status" data-v="${sd.id}">${U.esc(sd.emoji)} ${U.esc(sd.name)}</div>`;
       });
     }
     // Swimlane
@@ -7998,8 +8049,9 @@ const LiveLoader={
   day(t){const d=new Date(t);return d.toLocaleDateString([],{month:'short',day:'numeric',...(d.getFullYear()!==new Date().getFullYear()?{year:'numeric'}:{})})},
   soon(r){return typeof r.until==='number'&&r.until-Date.now()<30*864e5},
   list(){
-    const sec=document.getElementById('live-section');if(!sec)return;
-    const all=this.available()?this.rooms():[],cur=(/^#(?:live|view)=([\w-]{22}),/.exec(this.cur||App._liveLink||'')||[])[1];
+    const all=this.available()?this.rooms():[];let sec=document.getElementById('live-section');
+    if(!sec){if(!all.length)return;sec=document.createElement('div');sec.id='live-section';document.getElementById('mru-section').after(sec)}
+    const cur=(/^#(?:live|view)=([\w-]{22}),/.exec(App._liveLink||'')||[])[1];
     sec.textContent='';sec.classList.toggle('hidden',!all.length);if(!all.length)return;
     const add=(p,tag,cls,text)=>{const e=document.createElement(tag);e.className=cls;if(text!=null)e.textContent=text;p.append(e);return e};
     add(sec,'div','live-sep');add(sec,'div','dd-section-label live-lbl','Live timelines');

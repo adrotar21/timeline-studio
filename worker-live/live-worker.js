@@ -22,7 +22,9 @@
  *   view   the view-only link: read. What it sends is never stored or passed on,
  *          apart from its name for the editors' list of who is here. Enforced
  *          here, not in the page: the view-only link does not contain the edit token.
- *   owner  end the timeline, or replace its links (new keys, same room)
+ *   owner  end the timeline, or replace its links (new keys, same room). While links are
+ *          being replaced only the owner's browser can write (HOLD_SECONDS at most), so
+ *          someone with a leaked link can't get in the way by editing without a pause.
  *
  * Wire format (binary frames, first byte = type). Server → browser:
  *   1 HELLO   json {conn, seq, peers, role, own, view, until, snapAt}
@@ -66,6 +68,7 @@ export const LIMITS = {
   MAX_CONNS: 30,               // people who can edit, at once
   MAX_VIEWERS: 100,            // people with the view-only link, at once
   VIEW_PER_SEC: 2, VIEW_BURST: 40,
+  HOLD_SECONDS: 90,
   // New timelines
   POW_BITS: 18,                // about half a second of maths in the browser per timeline
   NEW_PER_ADDRESS_DAY: 40,     // an office can share one address, so not too tight
@@ -207,23 +210,26 @@ export default {
     }
     if (request.method === 'PUT') {
       // Owner only. {op:'view', view}: switch on the view-only link of a timeline made before it existed.
-      // {op:'rekey', auth, view, admin, seq, cur, hist:[[id, bytes]…]} + the current copy and the earlier
-      // versions, all encrypted again under a new key: every link handed out before stops working.
+      // {op:'hold'} / {op:'free'}: only the owner can write, while the next step is prepared.
+      // {op:'rekey', auth, view, admin, seq, known:[ids], cur, hist:[[id, bytes]…]} + the current copy and the
+      // earlier versions, all encrypted again under a new key: every link handed out before stops working.
       const admin = request.headers.get('X-Live-Admin') || '';
       if (!TOKEN_RE.test(admin)) return new Response(null, { status: 400, headers });
       const body = await readCapped(request, LIMITS.MAX_MSG + LIMITS.MAX_HIST_BYTES + 8192);
       if (!body) return new Response(null, { status: 413, headers });
       const h = unpack(body);
-      if (!h || !TOKEN_RE.test(h.view || '')) return new Response(null, { status: 400, headers });
       const by = await sha256(admin);
+      if (h && (h.op === 'hold' || h.op === 'free')) return new Response(null, { status: await stub.setHold(by, h.op === 'hold'), headers });
+      if (!h || !TOKEN_RE.test(h.view || '')) return new Response(null, { status: 400, headers });
       if (h.op === 'view') return new Response(null, { status: await stub.setView(by, h.view), headers });
       if (h.op !== 'rekey' || !TOKEN_RE.test(h.auth || '') || !TOKEN_RE.test(h.admin || '') || h.view === h.auth || !Number.isSafeInteger(h.seq)) return new Response(null, { status: 400, headers });
       const parts = Array.isArray(h.hist) && h.hist.length <= 100 ? h.hist : null;
       const good = parts && [h.cur, ...parts.map((x) => Array.isArray(x) && Number.isSafeInteger(x[0]) && x[0] > 0 && x[1])].every((n) => Number.isSafeInteger(n) && n >= 30 && n <= LIMITS.MAX_MSG);
-      if (!good || h.cur + parts.reduce((a, x) => a + x[1], 0) !== h.snap.byteLength) return new Response(null, { status: 400, headers });
+      const known = Array.isArray(h.known) && h.known.length <= 100 && h.known.every(Number.isSafeInteger);
+      if (!good || !known || h.cur + parts.reduce((a, x) => a + x[1], 0) !== h.snap.byteLength) return new Response(null, { status: 400, headers });
       let off = h.cur;
       const hist = parts.map(([id, n]) => { const d = h.snap.slice(off, off + n); off += n; return [id, d]; });
-      return new Response(null, { status: await stub.rekey(by, { auth: h.auth, view: h.view, admin: h.admin, seq: h.seq, snap: h.snap.slice(0, h.cur), hist }), headers });
+      return new Response(null, { status: await stub.rekey(by, { auth: h.auth, view: h.view, admin: h.admin, seq: h.seq, known: h.known, snap: h.snap.slice(0, h.cur), hist }), headers });
     }
     if (request.method === 'DELETE') {
       const admin = request.headers.get('X-Live-Admin') || '';
@@ -254,6 +260,8 @@ export class LiveRoom extends DurableObject {
     // Keep-alive pings are answered without waking the room, so an idle room costs nothing
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     this.ready = [...this.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='meta'")].length > 0;
+    this.gen = this.ready ? this.meta('gen') || 0 : 0; // goes up when the links are replaced
+    this.hold = this.ready ? this.meta('hold') || 0 : 0;
   }
   meta(k) { const r = [...this.sql.exec('SELECT v FROM meta WHERE k=?', k)][0]; return r ? r.v : null; }
   setMeta(k, v) { this.sql.exec('INSERT OR REPLACE INTO meta (k,v) VALUES (?,?)', k, v); }
@@ -306,21 +314,31 @@ export class LiveRoom extends DurableObject {
     this.setMeta('view', view);
     return 204;
   }
-  /* New keys, same room. All or nothing, and only if nobody changed anything since the owner's copy. */
+  setHold(adminHash, on) {
+    if (!this.ready) return 404;
+    if (!same(this.meta('admin'), adminHash)) return 403;
+    this.hold = on ? Date.now() + LIMITS.HOLD_SECONDS * 1000 : 0;
+    this.setMeta('hold', this.hold);
+    return 204;
+  }
+  /* New keys, same room. All or nothing, and only if nothing changed since the owner's copy. */
   rekey(adminHash, n) {
     if (!this.ready) return 404;
     if (!same(this.meta('admin'), adminHash)) return 403;
-    if (n.seq !== this.lastSeq()) return 409;
+    const ids = [...this.sql.exec('SELECT id FROM snap WHERE id>0')].map((r) => r.id);
+    if (n.seq !== this.lastSeq() || ids.some((id) => !n.known.includes(id))) return 409;
     this.ctx.storage.transactionSync(() => {
       const old = [this.meta('auth'), this.meta('view'), ...String(this.meta('old') || '').split(' ')].filter(Boolean).slice(0, 20);
       this.setMeta('old', old.join(' ')); // only to tell people "replaced" instead of "wrong link"
       this.setMeta('auth', n.auth); this.setMeta('view', n.view); this.setMeta('admin', n.admin);
       this.sql.exec('UPDATE snap SET data=?, seq=? WHERE id=0', n.snap, n.seq);
       this.sql.exec('DELETE FROM log');
-      const ids = new Set(n.hist.map((h) => h[0]));
-      for (const r of [...this.sql.exec('SELECT id FROM snap WHERE id>0')]) if (!ids.has(r.id)) this.sql.exec('DELETE FROM snap WHERE id=?', r.id);
+      const kept = new Set(n.hist.map((h) => h[0])); // what the owner could not read is dropped
+      for (const id of ids) if (!kept.has(id)) this.sql.exec('DELETE FROM snap WHERE id=?', id);
       for (const [id, data] of n.hist) this.sql.exec('UPDATE snap SET data=? WHERE id=?', data, id);
+      this.setMeta('gen', this.gen + 1); this.setMeta('hold', 0);
     });
+    this.gen++; this.hold = 0; // a connection that ignores the close below is not listened to any more
     for (const ws of this.ctx.getWebSockets()) { try { ws.send(frame(13, [])); ws.close(4003, 'replaced'); } catch (e) { /* gone */ } }
     return 204;
   }
@@ -368,7 +386,7 @@ export class LiveRoom extends DurableObject {
     const [client, server] = Object.values(new WebSocketPair());
     const conn = ((crypto.getRandomValues(new Uint32Array(1))[0] & ~1) | (role === 'view' ? 1 : 0)) >>> 0;
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ conn, at: Date.now() });
+    server.serializeAttachment({ conn, at: Date.now(), gen: this.gen, own });
     const seq = this.lastSeq();
     const s = [...this.sql.exec('SELECT at,seq,data FROM snap WHERE id=0')][0];
     const peers = (role === 'edit' ? all : others).map((w) => w.deserializeAttachment().conn);
@@ -414,11 +432,13 @@ export class LiveRoom extends DurableObject {
     if (!this.ready) { ws.close(4010, 'ended'); return; }
     if (!this.allow(ws, typeof msg === 'string' ? msg.length : msg.byteLength)) { ws.close(4029, 'too fast'); return; }
     if (typeof msg === 'string') return;
-    const conn = ws.deserializeAttachment().conn;
+    const { conn, gen, own } = ws.deserializeAttachment();
+    if ((gen || 0) !== this.gen) { ws.close(4003, 'replaced'); return; }
     const u8 = new Uint8Array(msg);
     const type = u8[0];
     if (type === 5) { if (u8.byteLength <= LIMITS.MAX_PRES) this.cast(ws, frame(5, [conn], u8.subarray(1))); return; }
     if (isView(ws)) { ws.close(4003, 'view only'); return; } // everything below changes something or reads earlier versions
+    if ((type === 2 || type === 3 || type === 4) && !own && this.hold > Date.now()) { ws.close(4029, 'busy'); return; } // it comes back and sends again
     if (type === 4) { if (u8.byteLength <= LIMITS.MAX_MSG) this.cast(ws, frame(4, [conn], u8.subarray(1))); return; }
     if (type === 10) {
       const list = [...this.sql.exec('SELECT id,at,LENGTH(data) AS size FROM snap WHERE id>0 ORDER BY at DESC')];
@@ -428,7 +448,7 @@ export class LiveRoom extends DurableObject {
     if (type === 11 && u8.byteLength === 5) {
       const id = new DataView(msg).getUint32(1);
       const r = [...this.sql.exec('SELECT data FROM snap WHERE id=?', id)][0];
-      if (r) { this.allow(ws, r.data.byteLength); ws.send(frame(11, [id], r.data)); }
+      if (r) { if (!own) this.allow(ws, r.data.byteLength); ws.send(frame(11, [id], r.data)); }
       return;
     }
     if (u8.byteLength < 6) return;

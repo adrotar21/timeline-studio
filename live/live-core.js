@@ -32,7 +32,8 @@ const BOOL=v=>v===true;
 const NUM=(lo,hi,d)=>v=>{const n=typeof v==='number'?v:NaN;return isFinite(n)?Math.max(lo,Math.min(hi,n)):d};
 const NUMN=(lo,hi)=>v=>{const n=typeof v==='number'?v:NaN;return isFinite(n)?Math.max(lo,Math.min(hi,n)):null};
 const ONE=(list,d)=>v=>list.includes(v)?v:d;
-const URLX=v=>{const s=TEXT(2000)(v);return /^[\s\u0000-\u001f]*(javascript|data|vbscript|blob|file)[\s\u0000-\u001f]*:/i.test(s)?'':s};
+/* the same test as U.badUrl in app.js */
+const URLX=v=>{const s=TEXT(2000)(v);return /^(javascript|vbscript|data|blob|filesystem):/i.test(s.replace(/[\u0000-\u0020\u007f-\u00a0\u200b-\u200f\u2028\u2029\ufeff]/g,''))?'':s};
 const LINKS=v=>Array.isArray(v)?v.slice(0,20).filter(o=>o&&typeof o==='object').map(o=>({name:TEXT(300)(o.name),url:URLX(o.url)})):[];
 const VLINE=v=>{v=v&&typeof v==='object'?v:{};return{enabled:BOOL(v.enabled),style:ONE(['dashed','solid'],'dashed')(v.style),color:HEX(v.color)||'#999999',direction:ONE(['both','up','down'],'both')(v.direction),extent:ONE(['sub','swim','all','full','timeline'],'swim')(v.extent)}};
 const F_ITEM={
@@ -486,9 +487,15 @@ async function proofOfWork(room,auth,bits){
 const Store={
   _db(){return new Promise((ok,no)=>{const r=indexedDB.open('tls3_live',1);r.onupgradeneeded=()=>r.result.createObjectStore('unsent');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})},
   async _tx(mode,fn){try{const db=await this._db();const tx=db.transaction('unsent',mode),q=fn(tx.objectStore('unsent'));const v=await new Promise((ok,no)=>{tx.oncomplete=()=>ok(q&&q.result);tx.onerror=()=>no(tx.error)});db.close();return v}catch(e){return undefined}},
-  get(room){return this._tx('readonly',s=>s.get(room))},
-  put(room,u8){return this._tx('readwrite',s=>s.put(u8,room))},
-  del(room){return this._tx('readwrite',s=>s.delete(room))},
+  /* One record per open tab, so that tabs can't overwrite or clear each other's unsent work. Records that a
+     closed tab left behind are taken along by whichever tab connects next. */
+  tab:LiveCrypto.token(6),
+  _all:room=>IDBKeyRange.bound(room,room+'~'),   // room names all have the same length
+  async list(room){const k=await this._tx('readonly',s=>s.getAllKeys(this._all(room))),v=await this._tx('readonly',s=>s.getAll(this._all(room)));return(k||[]).map((x,i)=>[x,v&&v[i]]).filter(e=>e[1]&&e[1].byteLength)},
+  put(room,u8){return this._tx('readwrite',s=>s.put(u8,room+'/'+this.tab))},
+  del(room){return this._tx('readwrite',s=>s.delete(room+'/'+this.tab))},
+  /* only if it still is what we took along: its tab may be open and still adding to it */
+  drop(key,was){return this._tx('readwrite',s=>{const q=s.get(key);q.onsuccess=()=>{const v=q.result;if(v&&v.byteLength===was.byteLength&&v.every((x,i)=>x===was[i]))s.delete(key)}})},
 };
 
 /* ── Connection ──────────────────────────────────────────────────────── */
@@ -526,24 +533,40 @@ class LiveLink{
   }
   /* A timeline made before view-only links existed: its owner's browser switches them on */
   async allowView(){return(await this._call('PUT',{op:'view',view:await LiveCrypto.sha(this.c.viewAuth)},[],this.who.admin))===204}
-  /* New keys for everything, so that every link handed out before stops working. Same timeline, same history. */
-  async replaceLinks(next,admin,feed){
-    for(let i=0;i<5;i++){
-      const t=Date.now();while(this.pending){this.flush();if(Date.now()-t>12000||!this.live)throw new Error('offline');await new Promise(r=>setTimeout(r,120))}
-      const list=await this.versions(),hist=[];
-      for(const v of list)hist.push([v.id,await next.seal('snap',await this.getVersion(v.id))]);
-      if(this.pending)continue;
-      const seq=this.seq,d=new Y.Doc();Y.applyUpdate(d,Y.encodeStateAsUpdate(this.m.doc));
-      const f=d.getMap('feed'),again=[];for(const[k,v]of f.entries()){try{again.push([k,await next.sealHist(await this.c.unsealHist(v))])}catch(e){again.push([k])}}
-      d.transact(()=>{for(const[k,v]of again)if(v)f.set(k,v);else f.delete(k)});
-      const cur=await next.seal('snap',Y.encodeStateAsUpdate(d));d.destroy();
-      this.moving=true;
-      const s=await this._call('PUT',{op:'rekey',auth:await LiveCrypto.sha(next.auth),view:await LiveCrypto.sha(next.viewAuth),admin:await LiveCrypto.sha(admin),seq,cur:cur.byteLength,hist:hist.map(([id,b])=>[id,b.byteLength])},[cur,...hist.map(h=>h[1])],this.who.admin).catch(e=>{this.moving=false;throw e});
-      if(s===204){this.closed=true;return}
-      this.moving=false;if(s!==409)throw Object.assign(new Error('replace '+s),{status:s});
-      await new Promise(r=>setTimeout(r,400+Math.random()*600));   // someone was just editing: take their change along
+  /* New keys for everything, so that every link handed out before stops working. Same timeline, same history.
+     Throws {unsure:true} when the connection broke at the one moment that matters: then the caller must
+     find out which links are valid (it has saved both). */
+  async replaceLinks(next,admin){
+    const put=(h,parts)=>this._call('PUT',h,parts||[],this.who.admin),sha=LiveCrypto.sha,done=new Map();
+    const wait=async ok=>{const t=Date.now();while(!ok()){if(this.moved)return;if(Date.now()-t>15000)throw new Error('offline');await new Promise(r=>setTimeout(r,120))}};
+    this.moving=true;this.moved=false;
+    try{
+      let s=await put({op:'hold'});if(s!==204)throw Object.assign(new Error('hold '+s),{status:s});
+      for(let i=0;i<6;i++){
+        await wait(()=>{if(this.pending)this.flush();return this.live&&!this.pending});
+        const list=await this.versions();
+        for(const v of list)if(!done.has(v.id)){
+          let u=null;try{u=await this.getVersion(v.id)}catch(e){if(/^(offline|timeout)$/.test(e.message))throw e}   // unreadable: dropped
+          done.set(v.id,u&&await next.seal('snap',u));
+        }
+        if(this.pending||!this.live)continue;
+        const seq=this.seq,d=new Y.Doc();Y.applyUpdate(d,Y.encodeStateAsUpdate(this.m.doc));
+        const f=d.getMap('feed'),again=[];for(const[k,v]of f.entries()){try{again.push([k,await next.sealHist(await this.c.unsealHist(v))])}catch(e){again.push([k])}}
+        d.transact(()=>{for(const[k,v]of again)if(v)f.set(k,v);else f.delete(k)});
+        const cur=await next.seal('snap',Y.encodeStateAsUpdate(d));d.destroy();
+        const hist=list.filter(v=>done.get(v.id)).map(v=>[v.id,done.get(v.id)]);
+        try{s=await put({op:'rekey',auth:await sha(next.auth),view:await sha(next.viewAuth),admin:await sha(admin),seq,known:list.map(v=>v.id),cur:cur.byteLength,hist:hist.map(([id,b])=>[id,b.byteLength])},[cur,...hist.map(h=>h[1])])}
+        catch(e){await new Promise(r=>setTimeout(r,1500));if(!this.moved)throw Object.assign(e,{unsure:true});s=204}
+        if(s===204||this.moved){this.closed=true;this.moved=true;return}
+        if(s!==409)throw Object.assign(new Error('replace '+s),{status:s});
+      }
+      throw new Error('busy');
+    }catch(e){
+      if(this.moved)return;
+      if(!e.unsure)put({op:'free'}).catch(()=>{});
+      this.moving=false;if(!this.ws&&!this.closed)this._retry();
+      throw e;
     }
-    throw new Error('busy');
   }
   static async end(relay,room,admin){const r=await fetch(relay+'/v1/room/'+room,{method:'DELETE',credentials:'omit',referrerPolicy:'no-referrer',headers:{'X-Live-Admin':admin}});return r.status}
   connect(){
@@ -567,7 +590,7 @@ class LiveLink{
     ws.onclose=ev=>{
       clearTimeout(slow);if(g!==this.gen)return;
       this.ws=null;this.waiting.clear();
-      if(this.moving)return;
+      if(this.moving&&ev.code===4003){this.moved=this.closed=true;return}
       if(FINAL[ev.code]){this.closed=true;this.setState('closed');this.on.broken(ev.reason==='replaced'?'replaced':FINAL[ev.code]);return}
       if(ev.code===4013){this.closed=true;this.setState('closed');this.on.broken('toobig');return}
       this.lastCode=ev.code;this._retry();
@@ -594,23 +617,24 @@ class LiveLink{
     else if(t===6){
       Y.applyUpdate(this.m.doc,Y.encodeStateAsUpdate(srv),'net');
       const first=!this.everSynced;
-      if(first&&!this.who.view){const kept=await Store.get(this.c.room);if(kept&&kept.byteLength){try{Y.applyUpdate(this.m.doc,kept,'net');this.recovered=true}catch(e){}}}
+      this.left=this.who.view?[]:(await Store.list(this.c.room)).filter(([k])=>!k.endsWith('/'+Store.tab));
+      for(const[,kept]of this.left)try{Y.applyUpdate(this.m.doc,kept,'net')}catch(e){}
       /* Anything here the relay lacks (offline edits, or edits it never confirmed) goes up now */
       this.stored=[];this.out=[];
       if(this.who.view){/* nothing of ours can be missing there */}
-      else if(!Y.equalSnapshots(Y.snapshot(this.m.doc),Y.snapshot(srv)))this.stored.push(Y.encodeStateAsUpdate(this.m.doc,Y.encodeStateVector(srv)));
-      else Store.del(this.c.room);
+      else if(!Y.equalSnapshots(Y.snapshot(this.m.doc),Y.snapshot(srv))){this.stored.push(Y.encodeStateAsUpdate(this.m.doc,Y.encodeStateVector(srv)));if(first&&this.left.length)this.recovered=true}
+      else this._clean();
       srv._done=true;srv.destroy();
       this.everSynced=true;this.tries=0;this.lastCode=0;done();
       this.setState('live');this.on.synced(first);this._pump(true);
       /* The state at the start of a visit is worth keeping as a version */
       if(this.rows>0&&(this.rows>=100||Date.now()-this.snapAt>36e5))this.compact();
     }
-    else if(t===7){this.waiting.delete(u32(u,1));const s=u32(u,5);if(s===this.seq+1)this.seq=s;else if(s>this.seq)this.seq=s;this.rows=u32(u,9);if(!this.pending)Store.del(this.c.room);this.on.state(this.state);if(this.rows>=150||(this.rows>=5&&Date.now()-this.snapAt>36e5))this.compact()}
+    else if(t===7){this.waiting.delete(u32(u,1));const s=u32(u,5);if(s===this.seq+1)this.seq=s;else if(s>this.seq)this.seq=s;this.rows=u32(u,9);if(!this.pending)this._clean();this._tidySoon();this.on.state(this.state);if(this.rows>=150||(this.rows>=5&&Date.now()-this.snapAt>36e5))this.compact()}
     else if(t===8)this.on.join(u32(u,1));
     else if(t===9)this.on.left(u32(u,1));
     else if(t===10&&this._list){const f=this._list;this._list=null;f(JSON.parse(td.decode(u.subarray(1))))}
-    else if((t===12||t===13)&&this.moving){/* our own doing */}
+    else if(t===13&&this.moving)this.moved=true;   // our own doing
     else if(t===12||t===13){this.closed=true;this.gen++;try{this.ws&&this.ws.close()}catch(e){}this.ws=null;this.waiting.clear();this.setState('closed');this.on.broken(t===13?'replaced':'ended')}
     else if(t===11){const id=u32(u,1),w=this._want.get(id);this._want.delete(id);if(w)try{w.ok(await this.c.unseal('snap',u.subarray(5)))}catch(e){w.no(e)}}
   }
@@ -623,6 +647,11 @@ class LiveLink{
     if(this.stored.length&&!this._st)this._st=setTimeout(()=>{this._st=null;if(!this.live||!this.stored.length)return;const u=Y.mergeUpdates(this.stored),id=this.nextId++;this.stored=[];this.waiting.set(id,u);this._send(async()=>head(3,[id],await this.c.seal('edit',u)))},now?0:700);
     this.on.state(this.state);
   }
+  /* Everything is confirmed: nothing needs keeping on this computer */
+  _clean(){Store.del(this.c.room);for(const[k,v]of this.left||[])Store.drop(k,v);this.left=[]}
+  /* A minute after the last change, store a full copy in place of the separate changes. Those can still hold
+     text that was typed and deleted again, and people with the view-only link are sent them too. */
+  _tidySoon(){clearTimeout(this._td);this._td=setTimeout(()=>{if(this.rows>0)this.compact()},60000+Math.random()*5000)}
   _persist(){clearTimeout(this._pt);this._pt=setTimeout(()=>{if(this.pending)Store.put(this.c.room,Y.encodeStateAsUpdate(this.m.doc))},300)}
   sendPresence(o){if(this.live)this._send(async()=>head(5,[],await this.c.seal('here',te.encode(JSON.stringify(o)))))}
   compact(){
@@ -634,7 +663,7 @@ class LiveLink{
   getVersion(id){return new Promise((ok,no)=>{if(!this.live){no(new Error('offline'));return}this._want.set(id,{ok,no});setTimeout(()=>no(new Error('timeout')),15000);this._send(async()=>head(11,[id],new Uint8Array(0)))})}
   /* The tab is going away or into the background: don't wait for the next batch */
   flush(){for(const k of['_lt','_st']){clearTimeout(this[k]);this[k]=null}if(this.pending){clearTimeout(this._pt);Store.put(this.c.room,Y.encodeStateAsUpdate(this.m.doc))}if(this.live&&this.stored.length){const u=Y.mergeUpdates(this.stored),id=this.nextId++;this.stored=[];this.out=[];this.waiting.set(id,u);this._send(async()=>head(3,[id],await this.c.seal('edit',u)))}}
-  destroy(){this.closed=true;this.gen++;clearInterval(this._ping);clearTimeout(this._rt);removeEventListener('online',this._online);try{this.ws&&this.ws.close()}catch(e){}this.ws=null}
+  destroy(){this.closed=true;this.gen++;clearInterval(this._ping);clearTimeout(this._rt);clearTimeout(this._td);removeEventListener('online',this._online);try{this.ws&&this.ws.close()}catch(e){}this.ws=null}
 }
 
 root.TLSLiveCore={LiveModel,LiveFeed,describe,cleanEntry,LiveCrypto,LiveLink,Store,orderKeys,mergeDialog,proofOfWork,sha256words,PERSONAL,LIVE_FORMAT,Y,clean:{ID,HEX,TEXT,URLX}};

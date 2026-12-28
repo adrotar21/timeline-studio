@@ -49,8 +49,10 @@ const setPerson=(id,o)=>{if(!App.proj.people)App.proj.people={};App.proj.people[
 const rooms=()=>ls.get('tls3_live_rooms',[]).filter(r=>r&&r.room&&(r.key||r.vkey));
 /* An owner's entry is never pushed out by newer ones: it holds the only proof of who made the timeline */
 function keepRooms(l){let n=0;ls.set('tls3_live_rooms',l.filter(r=>r.admin||++n<=30))}
-function rememberRoom(x){const l=rooms(),old=l.find(r=>r.room===L.room)||{};keepRooms([{...old,room:L.room,[L.view?'vkey':'key']:L.key,at:Date.now(),...x},...l.filter(r=>r.room!==L.room)])}
-const forgetRoom=()=>ls.set('tls3_live_rooms',rooms().filter(r=>r.room!==L.room));
+/* Only while this tab's link works: a tab left open with a replaced link must not write its old key back */
+function rememberRoom(x){if(L.conn&&L.conn.closed)return;const l=rooms(),old=l.find(r=>r.room===L.room)||{};keepRooms([{...old,room:L.room,[L.view?'vkey':'key']:L.key,at:Date.now(),...x},...l.filter(r=>r.room!==L.room)])}
+/* all: the timeline is gone. Otherwise only this link stopped working, and a newer one may be stored next to it. */
+const forgetRoom=all=>{const k=L.view?'vkey':'key';ls.set('tls3_live_rooms',rooms().filter(r=>r.room!==L.room||(!all&&(r[k]!==L.key||(delete r[k],r.key||r.vkey)))))};
 const roomInfo=()=>rooms().find(r=>r.room===L.room)||{};
 const base=()=>location.origin+location.pathname;
 const editLink=()=>base()+'#live='+L.room+','+L.key;
@@ -85,8 +87,13 @@ async function begin(room,key,model,how){
 }
 function onHello(h){
   for(const m of[L.peers,L.watch])for(const c of[...m.keys()])if(!L.conn.peers.has(c))m.delete(c);
-  const claimed=!!L.conn.who.admin;L.own=claimed&&h.own!==false;L.until=typeof h.until==='number'?h.until:0;
-  if(claimed&&!L.own){L.conn.who.admin='';if(roomInfo().admin)rememberRoom({admin:undefined,mine:false});if(L.claim)App.toast('That owner link no longer works. You can still edit.','error',6000)}
+  const tried=L.conn.who.admin,kept=roomInfo().admin;L.own=!!tried&&h.own!==false;L.until=typeof h.until==='number'?h.until:0;
+  if(tried&&!L.own){
+    if(L.claim)App.toast('That owner link doesn\'t work'+(kept&&kept!==tried?', so nothing has changed: you still own this timeline.':'. You can still edit.'),'error',6000);
+    if(kept&&kept!==tried){L.claim=false;L.conn.who.admin=kept;L.conn._drop();return}   // a wrong link must not cost the real owner anything
+    L.conn.who.admin='';if(kept)rememberRoom({admin:undefined,mine:false});
+  }
+  if(L.own&&roomInfo().next&&!L.conn.moving){rememberRoom({next:undefined});App.toast('The links were not replaced. The ones you had still work.','info',6000)}
   if(L.own){rememberRoom({admin:L.conn.who.admin,mine:true});if(L.claim)App.toast('This browser now has your owner rights for this timeline','success',5000)}
   L.claim=false;L.viewOn=!!h.view;
   if(L.own&&!L.viewOn&&h.view===false)L.conn.allowView().then(ok=>{L.viewOn=ok}).catch(()=>{});
@@ -365,7 +372,16 @@ function onBroken(why){
     unreadable:['This timeline can\'t be read','What is stored doesn\'t match this link. Ask the sender for the link again.'],
     toobig:['This timeline has reached its size limit','Recent changes on this computer are not being shared any more. Save a copy, then start a new shared timeline from it.']};
   const t=T[why]||T.unreadable;
-  if(['missing','ended','replaced'].includes(why))forgetRoom();
+  if(why==='replaced'||why==='badlink'){
+    /* this browser may know better: it was replacing the links when the connection broke, or another tab did it */
+    const r=roomInfo(),n=!L.view&&(r.next&&r.next.key!==L.key?r.next:r.key!==L.key&&r.key?{key:r.key}:null);
+    if(n&&/^[\w-]{43}$/.test(n.key)){
+      ls.set('tls3_live_rooms',rooms().map(x=>x.room!==L.room?x:{...x,key:n.key,...(n.admin?{admin:n.admin,mine:true}:{}),next:undefined}));
+      if(n.admin)ls.set('tls3_live_fresh',L.room);
+      history.replaceState(null,'',location.pathname+'#live='+L.room+','+n.key);location.reload();return;
+    }
+  }
+  if(why==='missing'||why==='ended')forgetRoom(true);else if(why==='replaced')forgetRoom();
   if(L.look)leaveLook();
   if(L.started){
     closeDialog();L.peers.clear();L.watch.clear();showPeople();drawCursors(true);decorate();
@@ -659,9 +675,9 @@ async function copyText(b,url,box){
   try{await navigator.clipboard.writeText(url);b.textContent='Copied';setTimeout(()=>{b.textContent=t},1800)}
   catch(e){box&&box.select();App.toast('Press Ctrl+C to copy the link','info',4000)}
 }
-function linkRow(id,url,label){
+function linkRow(id,url,label,also){
   const row=el('div','lv-link'),i=el('input','form-input');i.id=id;i.readOnly=true;i.value=url;i.onfocus=()=>i.select();i.setAttribute('aria-label',label);
-  const c=btn('btn btn-primary','Copy link',()=>copyText(c,url,i));row.append(i,c);return row;
+  const c=btn('btn btn-primary','Copy link',()=>{copyText(c,url,i);also&&also()});row.append(i,c);return row;
 }
 const longDate=t=>new Date(t).toLocaleDateString([],{month:'long',day:'numeric',year:'numeric'});
 function linkDialog(fresh){
@@ -672,7 +688,7 @@ function linkDialog(fresh){
   if(!L.view){
     b.append(el('div','lv-h','People who can edit'),el('p','','Anyone with this link can open and change the timeline.'),linkRow('lv-url',editLink(),'Link for editing'));
   }else b.append(el('p','','You see changes as they happen, but you can\'t make any. To edit, ask '+(by||'the person who shared it')+' for the edit link.'));
-  if(L.view||L.viewOn||fresh)b.append(el('div','lv-h'+(L.view?'':' lv-h3'),'People who can only look'),el('p','','They see changes as they happen. They can\'t change anything or open earlier versions.'),linkRow('lv-vurl',viewLink(),'View-only link'));
+  if(L.view||L.viewOn||fresh)b.append(el('div','lv-h'+(L.view?'':' lv-h3'),'People who can only look'),el('p','','They see changes as they happen. They can\'t change anything or open earlier versions.'),linkRow('lv-vurl',viewLink(),'View-only link',()=>L.conn.compact()));
   else if(!L.own)b.append(el('div','lv-note','A view-only link shows here once '+(by||'the owner')+' has opened the timeline again.'));
   const l=others(),v=watchers();
   if(!fresh){b.append(el('div','lv-h lv-h2',l.length||v.length?'Here now':'Nobody else is here right now'));
@@ -706,10 +722,14 @@ function replaceDialog(){
     try{
       pushNow('me');await L.feed.flush();
       const key=LiveCrypto.token(32),admin=LiveCrypto.token(32),next=await LiveCrypto.open(L.room,key);
+      rememberRoom({next:{key,admin}});   // before anything happens: these must not exist only in this page's memory
       await L.conn.replaceLinks(next,admin);
-      L.key=key;rememberRoom({admin,mine:true,name:App.proj.name});ls.set('tls3_live_fresh',L.room);
+      ls.set('tls3_live_rooms',rooms().map(x=>x.room!==L.room?x:{...x,key,admin,mine:true,name:App.proj.name,next:undefined,vkey:undefined}));ls.set('tls3_live_fresh',L.room);
       history.replaceState(null,'',location.pathname+'#live='+L.room+','+key);location.reload();
-    }catch(e){m.busy=false;go.disabled=false;go.textContent='Try again';err.textContent=e.message==='busy'?'People are editing without a pause right now, so this couldn\'t finish. Try again in a moment.':'That didn\'t go through, and the old links still work. Try again.'}
+    }catch(e){
+      m.busy=false;
+      if(e.unsure){go.textContent='Reload';go.disabled=false;go.onclick=()=>location.reload();err.textContent='The connection dropped at the last step. Reload when you\'re back online: the page finds out which links are valid and opens with those.';return}
+      rememberRoom({next:undefined});go.disabled=false;go.textContent='Try again';err.textContent='That didn\'t go through, and the old links still work. Try again.'}
   });
   f.append(btn('btn btn-secondary','Cancel',()=>linkDialog()),go);
 }
@@ -794,7 +814,7 @@ function restore(m,at){
   for(const l of p.swimlanes){open[l.id]=l.collapsed;for(const s of l.subSwimlanes||[])open[s.id]=s.collapsed}
   for(const l of old.swimlanes){if(open[l.id])l.collapsed=open[l.id];for(const s of l.subSwimlanes||[])if(open[s.id])s.collapsed=open[s.id]}
   for(const k in m.shadow.meta)p[k]=old[k];
-  p.swimlanes.splice(0,p.swimlanes.length,...old.swimlanes);p.items.splice(0,p.items.length,...old.items);p.views=old.views;p.people={...(p.people||{}),...old.people};
+  p.swimlanes.splice(0,p.swimlanes.length,...old.swimlanes);p.items.splice(0,p.items.length,...old.items);p.views=old.views;p.people={...old.people,...(p.people||{})};
   App.sel=[];App.closePanel();App.migrate();App.applyTheme();
   L.quiet=true;const did=pushNow('me');L.quiet=false;
   if(did){stampLast();L.feed.note({a:'back',c:'meta',id:'',x:String(at),f:[]})}

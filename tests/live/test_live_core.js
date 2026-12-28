@@ -62,10 +62,12 @@ const n=new C.LiveModel();Y.applyUpdate(n.doc,Y.encodeStateAsUpdate(m.doc),'net'
 assertNotIncludes('no markup outside text fields',JSON.stringify({...x,links:0}),'<img');assert('code link emptied',x.links[0].url,'');assert('good link kept',x.links[1].url,'https://a.b/');assertT('number clamped',x.fontSize<=200);assertT('unknown field dropped',!('unknown'in x));assertT('bad ids dropped',n.proj.items.every(i=>/^[\w-]+$/.test(i.id)&&i.id!=='constructor'));assertT('prototype untouched',({}).bad===undefined);assertT('theme cleaned',n.proj.theme!==X);assertT('zoom is personal, not taken from others',n.proj.zoom===undefined)}
 
 section('Files and copy links: _cleanProj');
-{const st=app.indexOf('_CLEAN_TEXT:new Set'),cl=vm.runInNewContext('({'+app.slice(st,app.indexOf('\n  migrate(){',st))+'})');
+{const st=app.indexOf('  _CLEAN:{'),bad=/badUrl\(u\)\{[^\n]*\}/.exec(app)[0],cl=vm.runInNewContext('const U={'+bad+'},COLORS=["#111111"];({'+app.slice(st,app.indexOf('\n    migrate(){',st)>0?app.indexOf('\n    migrate(){',st):app.indexOf('migrate(){',st))+'})');
 const p=show(),q=clone(p);cl._cleanProj(q);assertT('an ordinary project is unchanged',JSON.stringify(q)===JSON.stringify(p));
 const h={name:"R&D <x> \"it's\"",defaultFolder:"C:\\O'Brien & Co",dateFormat:"MMM 'YY",items:[{id:'a"><b>',color:'"x',notes:'<i>',url:1,links:[{name:'<b>',url:'javascript:x'},{name:'k',url:"https://a.b/?q='1'&r=2"}]}]};cl._cleanProj(h);
-assert('text kept as typed',h.name+h.items[0].notes+h.defaultFolder+h.dateFormat,"R&D <x> \"it's\"<i>C:\\O'Brien & CoMMM 'YY");assert('id cleaned',h.items[0].id,'ab');assert('code link removed',h.items[0].links[0].url,'');assert('web link kept',h.items[0].links[1].url,"https://a.b/?q='1'&r=2");
+assert('text kept as typed',h.name+h.items[0].notes+h.defaultFolder+h.dateFormat,"R&D <x> \"it's\"<i>C:\\O'Brien & CoMMM 'YY");assertT('id cleaned',/^[\w]+$/.test(h.items[0].id));
+const pe={people:{'u_1':{name:'A & <b>',color:'#123456'},'"><i>':{name:'x',color:'red;}'}},swimlanes:[{id:'l',ownerId:'"><i>',subSwimlanes:[{id:'s',ownerId:{}}]}]};cl._cleanProj(pe);assert('people and owners kept, name as typed',pe.people.u_1.name+pe.people.u_1.color,'A & <b>#123456');assertT('ids and colors of people cleaned, owner still matches',Object.keys(pe.people).every(k=>!/[<>"]/.test(k))&&pe.people[pe.swimlanes[0].ownerId]&&!/[;}]/.test(pe.people[pe.swimlanes[0].ownerId].color)&&pe.swimlanes[0].subSwimlanes[0].ownerId===undefined);
+assertT('live links refuse what the app refuses',[' java\u200bscript:x','data:x','filesystem:x','\u00a0vbscript:x'].every(u=>C.clean.URLX(u)==='')&&C.clean.URLX('https://a.b')==='https://a.b');assert('code link removed',h.items[0].links[0].url,'');assert('web link kept',h.items[0].links[1].url,"https://a.b/?q='1'&r=2");
 assertIncludes('runs on every load',app,'migrate(){\n    this._cleanProj(this.proj);');
 assertNotIncludes('lane names escaped in lists',app,"'selected':''}>${s.name}</option>");assertNotIncludes('sub-lane names escaped in lists',app,"'selected':''}>${ss.name}</option>")}
 
@@ -77,11 +79,37 @@ const fails=async f=>{try{await f();return false}catch(e){return true}};assertT(
 assertT('a small message cannot unpack into gigabytes',await fails(async()=>c.unseal('edit',await c.seal('edit',new Uint8Array(20e6)))));
 assertNotIncludes('key is never what the server gets',c.auth,key);const w=C.sha256words('abc').map(x=>(x>>>0).toString(16).padStart(8,'0')).join('');assert('SHA-256',w,require('crypto').createHash('sha256').update('abc').digest('hex'))}
 
+section('Three links');
+{const room=C.LiveCrypto.token(16),E=C.LiveCrypto.token(32),A=C.LiveCrypto.token(32),P=h=>C.LiveCrypto.parse(h),ed=await C.LiveCrypto.open(room,E),vw=await C.LiveCrypto.open(room,ed.viewKey,true),t=new TextEncoder().encode('hello');
+assert('kinds',[P('#live='+room+','+E).kind,P('#view='+room+','+ed.viewKey).kind,P('#own='+room+','+E+'.'+A).kind].join(),'edit,view,own');assertT('owner link carries both',P('#own='+room+','+E+'.'+A).ok&&P('#own='+room+','+E+'.'+A).admin===A);assertF('owner link cut short',P('#own='+room+','+E+'.'+A.slice(0,-1)).ok);assertF('an edit link with extras is only an edit link',P('#live='+room+','+E+'.'+A).kind!=='edit'||P('#live='+room+','+E+'.'+A).admin!==undefined);assertT('other links ignored',P('#p=abc')===null);
+assertT('view-only key opens the timeline',new TextDecoder().decode(await vw.unseal('snap',await ed.seal('snap',t)))==='hello');assertT('but its token is not the edit token',vw.auth!==ed.auth&&vw.auth===ed.viewAuth);assertT('and it has no key for the list of changes',vw.hist===undefined&&new TextDecoder().decode(await ed.unsealHist(await ed.sealHist(t)))==='hello');
+const old=await crypto.subtle.importKey('raw',Buffer.from(E,'base64url'),'HKDF',false,['deriveBits']),b=await crypto.subtle.deriveBits({name:'HKDF',hash:'SHA-256',salt:new TextEncoder().encode('timeline-studio-live/'+room),info:new TextEncoder().encode('content')},old,256);assert('same content key as v0.50.0 used',Buffer.from(b).toString('base64url'),ed.viewKey)}
+
+section('What changed, in words');
+{const mk=()=>{const m=new C.LiveModel();m.seed(show(),{});return m},A=mk(),B=mk(),id=ids[0],p=B.proj;const X=o=>{const s=o.list.find(e=>e.id===id);return s&&s.f.map(q=>q.join('|')).join(' ')};
+assert('nothing',C.describe(A.shadow,B.shadow).list.length+C.describe(A.shadow,B.shadow).look,0);
+it(B,id).name='New';it(B,id).swimlaneId=p.swimlanes[1].id;it(B,id).notes='secret text';it(B,ids[1]).color='#010101';p.name='Plan B';p.items.splice(5,1);p.swimlanes[2].name='Lane X';B.push();const d=C.describe(A.shadow,B.shadow);
+assertT('name and lane by name',X(d).includes('name|')&&X(d).includes('|New')&&X(d).includes('lane|'+p.swimlanes[0].name+'|'+p.swimlanes[1].name));assertT('notes: that, not what',X(d).includes('notes')&&!JSON.stringify(d).includes('secret text'));assert('colors are only counted',d.look,1);assertT('deleted, renamed lane, renamed timeline',d.list.some(e=>e.a==='del'&&e.c==='items')&&d.list.some(e=>e.c==='lanes'&&e.x==='Lane X')&&d.list.some(e=>e.c==='meta'&&e.f[0][2]==='Plan B'));
+const c=await C.LiveCrypto.open(C.LiveCrypto.token(16),C.LiveCrypto.token(32)),m=mk(),F=new C.LiveFeed(m,c,()=>({id:'u_1',name:'Ann'}));m.onWrite=(b,a,ch)=>F.add(b,a,ch);
+it(m,id).name='x1';m.push();it(m,id).name='x2';m.push();let l=await F.read();assertT('two edits of one thing are one record',l.length===1&&l[0].n==='Ann'&&l[0].f[0][2]==='x2');it(m,id).name=l[0].f[0][1];m.push();assert('put back: the record goes',(await F.read()).length,0);
+for(const i of m.proj.items)i.owner='Z';m.push();l=await F.read();assertT('many at once are one line',l.length===1&&l[0].a==='many'&&l[0].k===m.proj.items.length-1);
+for(let k=0;k<200;k++)F.note({a:'back',c:'meta',id:'',x:'1',f:[]});await F.flush();F.note({a:'back',c:'meta',id:'',x:'2',f:[]});await F.flush();assertT('the list stays short',m.feed.size<=C.LiveFeed.MAX+20);
+m.feed.set('zz',new Uint8Array(50));m.feed.set('zy','text');assertT('junk in the list is skipped',(await F.read()).length>=100);
+assert('odd records are tamed',JSON.stringify(C.cleanEntry({t:1,a:'x',c:'y',n:5,x:{},f:[1,['a'],['b',{},'q'.repeat(500)]]})).length<400,true);assertT('and dropped without a time',C.cleanEntry({a:'add'})===null)}
+
+section('Someone who can only look');
+{const m=new C.LiveModel();m.seed(show(),{});const v=new C.LiveModel();Y.applyUpdate(v.doc,Y.encodeStateAsUpdate(m.doc),'net');v.readOnly=true;v.build(blank());const base=v.flatten(v.proj);let out=0;v.doc.on('update',(u,o)=>{if(o!=='net')out++});assertF('untouched: no drift',v.drifted(base));it(v,ids[0]).name='HACK';assertT('a stray edit is noticed',v.drifted(base));assertF('and never written',v.push('me'));v.stamp({u:'a',n:'b',t:1});assert('nothing left this browser',out,0);
+const u=m.export(),z=new Y.Doc();Y.applyUpdate(z,u);assert('a full copy is complete',z.getMap('items').size,m.maps.items.size)}
+
+section('File menu list');
+{const store={},LS={getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=v}},L2=vm.runInNewContext(lb+';LiveLoader',{location:{origin:'https://x',pathname:'/',hostname:'localhost',protocol:'http:'},localStorage:LS,Date}),R1='r'.repeat(22),K='k'.repeat(43);
+store.tls3_live_rooms=JSON.stringify([{room:R1,key:K},{room:R1.replace('r','s'),vkey:K},{room:'short',key:K},{room:R1},null,5]);assert('only well-formed entries',L2.rooms().length,2);assert('edit and view links',L2.rooms().map(r=>L2.link(r).slice(10,16)).join(),'#live=,#view=');store.tls3_live_rooms='{broken';assert('broken list is empty',L2.rooms().length,0);assertT('warns in the last month only',L2.soon({until:Date.now()+10*864e5})&&!L2.soon({until:Date.now()+60*864e5})&&!L2.soon({}))}
+
 section('Relay rules');
 {const src=worker.replace("import { DurableObject } from 'cloudflare:workers';",'class DurableObject{}').replace(/export default \{/,'const handler={').replace(/export (const|class|async function|function)/g,'$1');
 const W=vm.runInNewContext(src+';({LIMITS,originAllowed,powOk})',{crypto:globalThis.crypto,TextEncoder,TextDecoder,URL,Response:class{},btoa,Uint8Array,Map,Set});
 assertT('preview copy allowed',W.originAllowed('https://feature-live-coedit.timeline-studio-c9l.pages.dev',{}));for(const o of['https://evil.example','http://feature.timeline-studio-c9l.pages.dev','https://a.b.timeline-studio-c9l.pages.dev','https://x.timeline-studio-c9l.pages.dev.evil.com','null','','http://localhost:8000'])assertF('refused: '+(o||'(none)'),W.originAllowed(o,{}));
 const n=await C.proofOfWork('room','auth',10);assertT('browser maths accepted',await W.powOk('room','auth',n,10));assertF('for another room refused',await W.powOk('room2','auth',n,18));assertF('made up refused',await W.powOk('room','auth','1',10));
-assertIncludes('relay asks as much work as the browser does',ui+read('live/live-core.js'),'bits||'+W.LIMITS.POW_BITS);assertT('small rooms',W.LIMITS.MAX_FIRST<=300000&&W.LIMITS.MAX_LOG_BYTES+W.LIMITS.MAX_HIST_BYTES<=3e6);assertT('unused rooms go',W.LIMITS.KEEP_DAYS===90&&W.LIMITS.UNOPENED_HOURS===24);assertIncludes('the app says 90 days too',ui,'90 days')}
+assertIncludes('relay asks as much work as the browser does',ui+read('live/live-core.js'),'bits||'+W.LIMITS.POW_BITS);assertT('small rooms',W.LIMITS.MAX_FIRST<=300000&&W.LIMITS.MAX_LOG_BYTES+W.LIMITS.MAX_HIST_BYTES<=3e6);assertT('unused rooms go',W.LIMITS.KEEP_DAYS===365&&W.LIMITS.KEEP_DAYS_NEW===90&&W.LIMITS.UNOPENED_HOURS===24);assertIncludes('the app says a year too',ui,'until a year has passed with nobody opening it');assertT('room for the free plan',W.LIMITS.MAX_ROOMS*1e6<5e9)}
 summary();
 })().catch(e=>{console.error(e);process.exit(1)});
