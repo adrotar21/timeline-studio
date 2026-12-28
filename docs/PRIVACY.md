@@ -1,8 +1,12 @@
 # Your Data Stays on Your Device
 
-**Timeline Studio** is designed so that your project files never leave your computer. This isn't a policy decision — it's how the app is built. There is no server that receives your projects, and no mechanism for your project data to be collected, even accidentally. The hosted app does send one anonymous random ID and its version number once a day so we can count how many people use it — see [Anonymous usage count](#anonymous-usage-count) below.
+**Timeline Studio** is designed so that your project files never leave your computer. This isn't a policy decision — it's how the app is built.
 
-**App link:** [https://adrotar21.github.io/timeline-studio/](https://adrotar21.github.io/timeline-studio/)
+There is one exception, and only if you choose it: **File > Edit together** on [app.timelinestudio.io](https://app.timelinestudio.io) puts an encrypted copy of that one timeline on a server, so that a team can work on it together. The server can't read it. See [Editing together](#editing-together-live-timelines). The GitHub Pages copy (`adrotar21.github.io`) and downloaded copies don't have this option at all: there, no server ever receives a timeline in any form.
+
+Everywhere else, no server receives your projects, and there is no mechanism for your project data to be collected, even accidentally. The hosted app does send one anonymous random ID and its version number once a day so we can count how many people use it — see [Anonymous usage count](#anonymous-usage-count) below.
+
+**App links:** [https://app.timelinestudio.io](https://app.timelinestudio.io) (hosted on Cloudflare Pages, with Edit together) and [https://adrotar21.github.io/timeline-studio/](https://adrotar21.github.io/timeline-studio/) (hosted on GitHub Pages, without it)
 
 ![Privacy Architecture](screenshots/privacy-architecture.png)
 
@@ -12,7 +16,7 @@
 
 ### 1. You open the link
 
-When you visit the app URL, your browser downloads three files from **GitHub Pages** (a static hosting service run by GitHub/Microsoft): `index.html`, `app.js`, and `styles.css`. That's it. GitHub Pages can only serve files — it cannot run server-side code, accept uploads, or store anything you send it.
+When you visit the app URL, your browser downloads three files, `index.html`, `app.js`, and `styles.css`, from a static hosting service: **GitHub Pages** (run by GitHub/Microsoft) or **Cloudflare Pages**, depending on the link. That's it. These only serve files — the app has no code there that accepts uploads or stores anything you send. (Edit together downloads four more files from the same place, when you choose it.)
 
 ### 2. The app runs in your browser
 
@@ -32,16 +36,31 @@ Local Storage is managed entirely by your browser. Your project data in it never
 
 ## Why Your Data Can't Leak
 
-This isn't about trust — the architecture makes collecting your project data structurally impossible:
+This isn't about trust — unless you choose Edit together, the architecture makes collecting your project data structurally impossible:
 
 | | |
 |---|---|
-| **No backend for your projects** | The app itself is static files. The only server-side code is the tiny usage counter below, which accepts nothing but a random ID. |
-| **No project database** | There is nowhere to store your project data, even if it were somehow sent. The usage counter's database holds only random IDs and dates. |
-| **No project uploads** | The app never sends your file contents over the network. The only outgoing requests are Google Fonts (for the typeface), optional license validation and the anonymous daily usage count described below — none contain project data. |
+| **No backend for your projects** | The app itself is static files. Unless you choose [Edit together](#editing-together-live-timelines), the only server-side code involved is the tiny usage counter below, which accepts nothing but a random ID. |
+| **No project database** | Unless you choose Edit together, there is nowhere to store your project data, even if it were somehow sent. The usage counter's database holds only random IDs and dates. |
+| **No project uploads** | Unless you choose Edit together, the app never sends your file contents over the network. The only outgoing requests are Google Fonts (for the typeface), optional license validation and the anonymous daily usage count described below — none contain project data. |
 | **Browser sandboxing** | Your browser only allows the app to read files you explicitly select. The File API is read-only and user-initiated. |
 | **Local Storage is local** | Auto-saved session data lives on your device, scoped to your browser. No server can access it. |
 | **No tracking of you** | No cookies, no third-party analytics scripts, no names, no IP addresses stored. Just one random ID per browser, per day, with the app version and which copy you used, for a user count. |
+
+---
+
+## Editing together (live timelines)
+
+Everything above is about working on your own, which is how the app always starts. **File > Edit together** is different, and only happens if you choose it. It is offered on **app.timelinestudio.io** only. The GitHub Pages copy and downloaded copies don't show it, don't load its files and can't open a live link:
+
+- **What leaves your computer:** an encrypted copy of that one timeline, and while it is open, encrypted changes, names and cursor positions. Your own version and your file stay where they are.
+- **Who can read it:** anyone you give the link to. The key is in the last part of the link, which browsers never send to a server, so the server that passes messages along cannot read them. Treat a link like the file itself: whoever has the edit link can open **and change** the timeline, and whoever has the view-only link can open it and see changes as they happen. The person who made it can replace the links if one reaches the wrong person.
+- **What the server keeps:** the encrypted timeline, a few earlier encrypted versions, scrambled check values for the links, and the times it was changed. A list of recent changes (who changed what, by the names people chose) is part of the encrypted data; only people who can edit can open it. It does not store IP addresses; to stop bulk misuse it keeps a scrambled form of the address that started a timeline until the end of that day.
+- **For how long:** until the person who started it chooses **End sharing**, or a year after anyone last opened it (90 days if it was only ever open on the day it was made). The date is shown under **Share**, and the File menu warns in the last month.
+- **On your computer:** the name you chose, the links you made or opened (they are listed in the File menu, where you can remove them) and any changes not yet sent are kept in the browser.
+- **Where:** a small Cloudflare Worker ([source](../worker-live/live-worker.js)), separate from the usage counter. Like any web server, it sees your IP address for the moment of a connection; it uses it to limit misuse and doesn't store it.
+
+**File > Send a copy** still puts the whole timeline inside the link itself and involves no server.
 
 ---
 
@@ -49,8 +68,8 @@ This isn't about trust — the architecture makes collecting your project data s
 
 To know whether people are actually using Timeline Studio, and which copy and version they use, the **hosted** app (app.timelinestudio.io and the GitHub Pages link) sends a tiny request once per day per browser, the first time you actually click, tap, scroll or type in the app (simply opening the page sends nothing):
 
-- **What is sent:** a random 32-character ID that your browser makes up the first time and keeps in Local Storage (`tls3_anonId`). It is not derived from you, your device or your files. The request body is only that ID and the app's version number (for example `0.49.2`) — no project data, no file names, no cookies, no referrer. Like any web request, your IP address and browser type reach Cloudflare's network, but the counter does not store them.
-- **What is stored:** that ID, the date, the hour of that first use (Detroit time), the version number, and which copy of the app sent it (`app.timelinestudio.io`, `adrotar21.github.io`, or a test preview), worked out from the site address your browser includes with every such request. That's it — no IP address, no browser details, no location, no page path. (Your IP is used for a moment to rate-limit abuse, then discarded.) It lets us count daily and weekly active users per copy and version, and see what time of day people use it, and nothing more.
+- **What is sent:** a random 32-character ID that your browser makes up the first time and keeps in Local Storage (`tls3_anonId`). It is not derived from you, your device or your files. The request body is only that ID and the app's version number (for example `0.51.0`) — no project data, no file names, no cookies, no referrer. Like any web request, your IP address and browser type reach Cloudflare's network, but the counter does not store them.
+- **What is stored:** that ID, the date, the hour of that first use (Detroit time), the version number, and which copy of the app sent it (`app.timelinestudio.io` or `adrotar21.github.io`; test previews are not counted), worked out from the site address your browser includes with every such request. That's it — no IP address, no browser details, no location, no page path. (Your IP is used for a moment to rate-limit abuse, then discarded.) It lets us count daily and weekly active users per copy and version, and see what time of day people use it, and nothing more.
 - **Where:** a small Cloudflare Worker with a Cloudflare D1 database ([source](../worker/usage-worker.js)). Browsers can only send to it from the app's own sites, and it accepts nothing but a well-formed ID and version number.
 - **Published totals:** the counter also offers a public summary of the totals (how many people per day, per copy, per version and per hour), which never includes any ID.
 - **When it never runs:** downloaded copies opened from disk, and any browser with **Do Not Track** or **Global Privacy Control** turned on. On networks that block it, the request simply fails and the app works exactly the same.
@@ -76,7 +95,7 @@ The full source code is also public in the [GitHub repository](https://github.co
 
 Think of a PDF reader. When you open a PDF, the reader displays it on your screen — the file doesn't get sent to Adobe. If the reader has crash recovery, it saves a temp copy to your hard drive, but that stays local too.
 
-Timeline Studio works the same way. Instead of installing software, your browser becomes the app the moment you visit the link. Your `.tlproj` files are like those PDFs — opened locally, rendered locally, saved locally, never uploaded.
+Timeline Studio works the same way. Instead of installing software, your browser becomes the app the moment you visit the link. Your `.tlproj` files are like those PDFs — opened locally, rendered locally, saved locally, and never uploaded. Edit together is the one thing that works differently, and it always asks first.
 
 ---
 

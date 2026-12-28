@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Test visit</title><style>body{font:15px/1.5 sans-serif;margin:40px;max-width:560px}</style></head>
+<body><p id="p">Open this page before testing a public copy of Timeline Studio, so that today's visit from this browser isn't counted as a user.</p>
+<script>
+/* UsagePing (app.js) sends at most once a day per browser and notes the day here. Noting it first means nothing is sent today. */
+const d=new Date(),day=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+localStorage.setItem('tls3_anonDay',day);
+document.getElementById('p').textContent=localStorage.getItem('tls3_anonDay')===day?'Done: visits from this browser to '+location.host+' are not counted today ('+day+').':'This browser does not allow it, so the visit would be counted.';
+</script></body></html>

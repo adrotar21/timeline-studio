@@ -221,7 +221,7 @@ const _TIER_CONFIG_DEFAULTS={
 };
 
 const App={
-  _version:'0.49.3',
+  _version:'0.51.0',
   _LICENSING_ENABLED:true, /* Kill switch: set false to bypass all tier gating — flip to true when ready to enforce */
   _tierConfig:null,_resolvedTier:'free',
   proj:newProj(),sel:[],slSel:[],_slSelManual:[],undoStack:[],redoStack:[],
@@ -628,7 +628,8 @@ const App={
     try{this.panelCollapsed=localStorage.getItem('tls3_panelCollapsed')==='1';this.panelLocked=localStorage.getItem('tls3_panelLocked')==='1'}catch(e){}
     if(this.panelCollapsed){this.$.panel_tab.classList.remove('hidden');this.$.props_panel.classList.add('panel-hidden');this._syncLockTab()}else{this._renderEmptyPanel()}
     this._syncPanelPad();this.applyTheme();this.bind();this.sched();if(this.proj.items.length)this._pendingFit=true;
-    if(this._shareMode){this._showShareBanner();this.markClean();this.toast('Shared timeline loaded','info',3000)}
+    if(this._liveLink)LiveLoader.open(this._liveLink);
+    else if(this._shareMode){this._showShareBanner();this.markClean();this.toast('Shared timeline loaded','info',3000)}
     /* F56: Reconnect file handle when opened from MRU in new tab */
     if(this._hasFS&&this._mruLinkFile){(async()=>{
       try{
@@ -681,8 +682,8 @@ const App={
      Projects made with the app come through unchanged. A new text field goes in _CLEAN.text. */
   _CLEAN:{
     text:new Set(['name','owner','notes','desc','shortName','emoji','dateFormat','defaultFolder']),
-    id:new Set(['id','swimlaneId','subSwimId','tttMilestoneId','status','deps','dependencies']),
-    idKeys:new Set(['slStates','subs']),
+    id:new Set(['id','swimlaneId','subSwimId','tttMilestoneId','status','deps','dependencies','ownerId']),
+    idKeys:new Set(['slStates','subs','people']),
     color:new Set(['color','textColor','edgeTextColor','bgColor','headerColor','holidayColor','blankColor']),
     num:new Set(['fontSize','headerFontSize','zoom','weekendOpacity','holidayOpacity','labelWidth','height','heightC','duration','progress','subRow','lag','_float','arrangeSimple','arrangeSpread','arrangePadding','arrangeDateWeight']),
     lists:new Set(['deps','dependencies']),
@@ -917,6 +918,8 @@ const App={
   async _loadFromHash(){
     try{
       const h=location.hash;
+      /* Live co-editing link: start blank, never touch this browser's own project (see LiveLoader) */
+      if(/^#(live|view|own)=/.test(h)){this._shareMode=true;this._liveLink=h;this.proj=newProj();return true}
       if(!h.startsWith('#p='))return false;
       const raw=h.slice(3);
       const json=await this._decompress(raw);
@@ -930,6 +933,8 @@ const App={
       if(mruFile){this._shareMode=false;this._mruLinkFile=mruFile}
       else{this._shareMode=true}
       this._fileHandle=null;
+      if(typeof this.proj.copiedAt==='number')this._copiedAt=this.proj.copiedAt;
+      delete this.proj.copiedAt;
       history.replaceState(null,'',location.pathname);
       return true;
     }catch(e){console.warn('Share link load failed:',e);if(location.hash.startsWith('#p=')){this._shareLoadFailed=true;history.replaceState(null,'',location.pathname);setTimeout(()=>App.toast('Share link may be truncated \u2014 copy-paste the full URL directly','error',6000),500)}return false}
@@ -1628,6 +1633,7 @@ const App={
     /* compress pipeline: pack → short-key → JSON → deflate → base64url */
     try{
       const packed=this._packProj();
+      if(LiveLoader.available())packed.copiedAt=Date.now();/* lets the opened copy say how old it is */
       const encoded=_skEnc(packed);
       const json=JSON.stringify(encoded);
       const compressed=await this._compress(json);
@@ -1657,6 +1663,7 @@ const App={
   _shareBannerTimer:null,
   _showShareBanner(){
     const b=document.getElementById('share-banner');if(!b)return;
+    if(this._copiedAt){const t=b.querySelector('.share-banner-text');if(t&&t.firstChild)t.firstChild.textContent='📄 You\'re viewing a copy made '+U.fmt(U.iso(new Date(this._copiedAt)),'MMM D, YYYY')+'. Changes you make here stay with you and don\'t go back to the sender. '}
     b.classList.remove('hidden');b.classList.remove('dismissing');
     const ring=document.getElementById('share-timer-ring');
     const dur=30000,circ=47.12;
@@ -2337,7 +2344,7 @@ const App={
       if(_cw)_cw.onclick=e=>{e.preventDefault();e.stopPropagation();this.$.file_dropdown.classList.add('hidden');this.showHelp();setTimeout(()=>{const s=document.getElementById('help-chrome-section');if(s)s.scrollIntoView({behavior:'smooth',block:'start'})},100)};
     }
     on('btn-file-menu',()=>{
-      this.closeAllDD();
+      this.closeAllDD();LiveLoader.list();
       this.$.file_dropdown.classList.toggle('hidden');this.posDD(this.$.file_dropdown)
     });
     on('btn-open-recent',e=>{if(this._hasFS){e.stopPropagation();this._toggleMRU()}else{this.$.file_dropdown.classList.add('hidden');this.openFile()}});
@@ -2345,6 +2352,8 @@ const App={
     on('btn-save',()=>{this.$.file_dropdown.classList.add('hidden');this._shareMode=false;this.saveFile()});
     on('btn-save-as',()=>{this.$.file_dropdown.classList.add('hidden');this._shareMode=false;this.saveFile(true)});
     on('btn-share',()=>{this.$.file_dropdown.classList.add('hidden');this.shareProject()});
+    on('btn-share-live',()=>{this.$.file_dropdown.classList.add('hidden');LiveLoader.share()});
+    LiveLoader.menu();
     on('btn-share-copy',async()=>{
       const url=document.getElementById('share-url-out')?.value;
       if(!url)return;
@@ -3927,7 +3936,7 @@ const App={
     this.snap();const name=this.$.sw_name.value.trim()||'Untitled';const color=this.$.sw_color.value;
     if(this._tmpDefSubId&&this._esl){this.proj.items.filter(i=>i.swimlaneId===this._esl.id&&!i.subSwimId).forEach(i=>i.subSwimId=this._tmpDefSubId);this._tmpDefSubId=null}
     const fs=parseFloat(document.getElementById('sw-fontsize')?.value)||0;
-    const subs=this._tmpSubs.filter(s=>s.name.trim()).map(s=>({id:s.id,name:s.name.trim(),height:s.height||0,collapsed:s.collapsed||'expanded',fontSize:s.fontSize||0,links:s.links||[]}));
+    const subs=this._tmpSubs.filter(s=>s.name.trim()).map(s=>({id:s.id,name:s.name.trim(),height:s.height||0,collapsed:s.collapsed||'expanded',fontSize:s.fontSize||0,links:s.links||[],...(s.ownerId?{ownerId:s.ownerId}:{})}));
     const slLinks=(this._tmpSlLinks||[]).filter(lk=>lk.url&&lk.url.trim());
     if(this._esl){this._esl.name=name;this._esl.color=color;this._esl.fontSize=fs;this._esl.subSwimlanes=subs;this._esl.links=slLinks}
     else this.proj.swimlanes.push({id:U.id(),name,color,height:120,subSwimlanes:subs,collapsed:'expanded',fontSize:fs,links:slLinks});
@@ -7467,6 +7476,7 @@ const App={
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">9. Swimlanes</strong><p>Click <strong>+ Lane</strong> to add. <strong>Double-click</strong> a lane label to edit its name, color, and sub-swimlanes. <strong>Collapse</strong> lanes with the ▼ button. Minimized lanes show ▶ to expand and 👁 to hide. Drag the resize handle between lane labels and the timeline grid to adjust label column width.</p></div>
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">10. Selection & Navigation</strong><p><strong>Ctrl+click</strong> for multi-select. <strong>Alt+drag</strong> or use <strong>Lasso Mode</strong> (toolbar) for area selection. <strong>Ctrl+A</strong> selects all items. <strong>Advanced Search</strong> with regex for complex queries.</p><p><strong>Pan Mode</strong> (Tools → ✋ Pan Mode) lets you click and drag to scroll the timeline in any direction — like the hand tool in Figma or Photoshop. You can also <strong>middle-mouse drag</strong> to pan at any time without toggling. Pan and Lasso modes are mutually exclusive. Press <strong>Escape</strong> to exit Pan Mode. Bind a key to <em>Toggle Pan Mode</em> in Settings → Shortcuts for quick access.</p></div>
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">11. Export & Share</strong><p>Use 📷 for screenshots (full or viewport). Export as SVG, PNG, CSV, or JSON from <strong>Settings → Export</strong>. <strong>Fit to Content</strong> auto-zooms to show everything. Enable the <strong>Watermark</strong> in Settings to add a "Last Updated" date stamp to your timeline — it appears on-screen and is included in all exports and screenshots. You can choose the position and optionally include the project owner.</p></div>
+    ${LiveLoader.available()?`<div style="margin-bottom:16px"><strong style="color:var(--acc)">12. Edit Together</strong><p><strong>File → Edit together</strong> makes a live version that your team can open and edit at the same time. You get one link for people who can edit and one for people who can only look. Live timelines have a teal bar at the top and their own list in the File menu. Unlike everything else in the app, a live timeline is stored on a server, encrypted so that only people with a link can read it. Your own timelines stay in your browser.</p></div>`:''}
     <h3 style="color:var(--tx1);margin:16px 0 12px;font-size:14px">⌨ Keyboard Shortcuts</h3>
     ${this._buildHelpShortcutTable()}
     <div style="font-size:10px;color:var(--tx3);margin-top:6px">Shortcuts marked with <span style="color:var(--acc);font-weight:700">*</span> have been customized from defaults. Manage shortcuts in <strong>Settings → Shortcuts</strong> (<kbd style="background:var(--bg2);padding:1px 4px;border-radius:3px;font-size:9px;font-family:var(--mono)">Ctrl+Shift+K</kbd>).</div>
@@ -8001,6 +8011,105 @@ const App={
   },
 };
 document.addEventListener('DOMContentLoaded',()=>App.init());
+/* ── Live co-editing loader (v0.51.0) ─────────────────────────────────
+   The whole feature lives in the live/ folder and is fetched only when someone
+   starts or opens a live timeline. Until then this does nothing: no files, no
+   connections, no storage. Downloaded copies (file://) and any address not
+   listed here don't show the option at all, so the three core files still work
+   on their own.
+   HOSTS_LIVE: the public app only (Cloudflare preview copies and a local test
+   server offer it too). The GitHub Pages copy is left out on purpose: it was
+   cleared for use on the basis that nothing is stored on a server. To add an
+   address, add it here AND to ALLOWED_ORIGINS in worker-live/. */
+const LiveLoader={
+  HOSTS_LIVE:['app.timelinestudio.io'],
+  FILES:['live/yjs.min.js','live/live-core.js','live/live-ui.js'],
+  _p:null,
+  available(loc){
+    loc=loc||(typeof location!=='undefined'?location:null);if(!loc)return false;
+    const h=String(loc.hostname||'').toLowerCase();
+    if(loc.protocol==='http:')return h==='localhost'||h==='127.0.0.1';
+    return loc.protocol==='https:'&&(this.HOSTS_LIVE.includes(h)||h.endsWith('.timeline-studio-c9l.pages.dev'));
+  },
+  /* Name the two kinds of link apart, only where both exist */
+  menu(){
+    const live=document.getElementById('btn-share-live'),copy=document.getElementById('btn-share');
+    if(!live||!this.available())return;
+    live.classList.remove('hidden');
+    if(copy)copy.innerHTML='<span>📄</span> Send a copy…';
+    const m=document.getElementById('share-modal');if(!m)return;
+    const h=m.querySelector('h2');if(h)h.textContent='Send a copy';
+    const p=m.querySelector('.modal-body p');
+    if(p&&p.lastChild)p.lastChild.textContent=' as it is right now. Their changes stay in their copy and never come back to you. To work on one timeline together, use File > Edit together.';
+    window.addEventListener('hashchange',()=>{if(/^#(live|view|own)=/.test(location.hash)&&location.hash!==App._liveLink)location.reload()});
+    this.warn();
+  },
+  /* Live timelines this browser has made or opened. The list is only in this browser (tls3_live_rooms);
+     for the ones made here it also holds what proves it, so removing one asks first. */
+  rooms(){try{const l=JSON.parse(localStorage.getItem('tls3_live_rooms'));return Array.isArray(l)?l.filter(r=>r&&/^[\w-]{22}$/.test(r.room)&&/^[\w-]{43}$/.test(r.key||r.vkey)):[]}catch(e){return[]}},
+  link(r){return location.origin+location.pathname+(r.key?'#live=':'#view=')+r.room+','+(r.key||r.vkey)},
+  day(t){const d=new Date(t);return d.toLocaleDateString([],{month:'short',day:'numeric',...(d.getFullYear()!==new Date().getFullYear()?{year:'numeric'}:{})})},
+  soon(r){return typeof r.until==='number'&&r.until-Date.now()<30*864e5},
+  list(){
+    const all=this.available()?this.rooms():[];let sec=document.getElementById('live-section');
+    if(!sec){if(!all.length)return;sec=document.createElement('div');sec.id='live-section';document.getElementById('mru-section').after(sec)}
+    const cur=(/^#(?:live|view)=([\w-]{22}),/.exec(App._liveLink||'')||[])[1];
+    sec.textContent='';sec.classList.toggle('hidden',!all.length);if(!all.length)return;
+    const add=(p,tag,cls,text)=>{const e=document.createElement(tag);e.className=cls;if(text!=null)e.textContent=text;p.append(e);return e};
+    add(sec,'div','live-sep');add(sec,'div','dd-section-label live-lbl','Live timelines');
+    const box=add(sec,'div','mru-list');
+    for(const r of all){
+      const row=add(box,'a','mru-entry live-entry'+(r.room===cur?' mru-current':''));row.href=this.link(r);row.target='_blank';row.rel='noopener';
+      add(row,'i','live-dot'+(r.key?'':' live-look'));add(row,'span','mru-name',r.name||'Untitled');
+      if(this.soon(r))add(row,'span','live-role live-soon',r.until>Date.now()?'Until '+this.day(r.until):'Expired?');
+      add(row,'span','live-role',r.room===cur?'Open now':!r.key?'View only':r.admin?'Yours':'Can edit');
+      const x=add(row,'span','mru-remove','\u00d7');x.dataset.tooltip='Remove from this list';
+      row.dataset.tooltip=U.esc((r.admin?'You made this live timeline.':r.key?'A live timeline you can edit.':'A live timeline you can look at.')+' Last opened here '+this.day(r.at||Date.now())+'.'+(this.soon(r)?' It is removed soon unless someone opens it.':'')+' Opens in its own tab.');
+      row.onclick=e=>{
+        if(e.target===x){e.preventDefault();e.stopPropagation();
+          if(r.admin&&!confirm('"'+(r.name||'Untitled')+'" is yours. If you remove it here and haven\'t saved its owner link, you can no longer replace its links or end it. The timeline itself stays.\n\nRemove it from this list?'))return;
+          App.hideTT();try{localStorage.setItem('tls3_live_rooms',JSON.stringify(this.rooms().filter(q=>q.room!==r.room)))}catch(err){}this.list();return}
+        App.$.file_dropdown.classList.add('hidden');if(r.room===cur){e.preventDefault();App.toast('That is the one you have open','info')}
+      };
+    }
+  },
+  /* A live timeline nobody opens for a year is removed. Say so in the last month, at most once a week. */
+  warn(){
+    try{
+      const l=this.rooms().filter(r=>this.soon(r)&&r.until>Date.now());if(!l.length||App._liveLink)return;
+      if(Date.now()-(+localStorage.getItem('tls3_live_warned')||0)<7*864e5)return;
+      setTimeout(()=>{try{localStorage.setItem('tls3_live_warned',String(Date.now()))}catch(e){}App.toast('The live timeline "'+(l[0].name||'Untitled')+'" will be removed on '+this.day(l[0].until)+' unless someone opens it'+(l.length>1?', and '+(l.length-1)+' more soon':'')+'. You\'ll find it in the File menu.','info',12000)},1500);
+    }catch(e){}
+  },
+  load(){
+    if(!this._p){
+      const add=(tag,o)=>new Promise((ok,no)=>{const e=Object.assign(document.createElement(tag),o);e.onload=ok;e.onerror=()=>no(new Error('load failed'));document.head.appendChild(e)});
+      this._p=(async()=>{await add('link',{rel:'stylesheet',href:'live/live.css'});for(const f of this.FILES)await add('script',{src:f})})();
+      this._p.catch(()=>{this._p=null});
+    }
+    return this._p;
+  },
+  async open(link){
+    if(!this.available()){this.refuse();return}
+    try{await this.load()}catch(e){App.toast('Could not load live editing. Check your connection and reload.','error',9000);return}
+    TLSLive.open(link);
+  },
+  /* A live link opened in a copy that doesn't have live editing. Nothing is loaded or sent. */
+  refuse(){
+    const mk=(tag,cls,text)=>{const e=document.createElement(tag);e.className=cls;if(text)e.textContent=text;return e};
+    const m=mk('div','modal'),c=mk('div','modal-content modal-sm'),h=mk('div','modal-header'),b=mk('div','modal-body'),f=mk('div','modal-footer'),go=mk('button','btn btn-primary','Go to my own timelines');
+    m.id='live-refused';h.append(mk('h2','','This copy can\'t open live timelines'));
+    b.append(mk('p','','The link is for a timeline that people edit together. This copy of Timeline Studio doesn\'t have that: timelines here stay in your browser. Nothing was opened or sent.'),mk('p','','Use the link at the address it was sent with, or ask the sender for a copy of the timeline.'));
+    b.lastChild.style.marginTop='10px';
+    go.onclick=()=>{history.replaceState(null,'',location.pathname);location.reload()};
+    f.append(go);c.append(h,b,f);m.append(mk('div','modal-overlay'),c);document.body.append(m);go.focus();
+  },
+  async share(){
+    try{await this.load()}catch(e){App.toast('Could not load live editing. Check your connection and try again.','error',5000);return}
+    TLSLive.share();
+  },
+};
+
 /* ── Anonymous active-user count (v0.49.1; site + version since v0.49.2) ─
    Once per day per browser, on the first real click, tap, scroll-wheel or key press (never
    on page load alone, so bots that only open the page don't count), hosted
@@ -8026,8 +8135,9 @@ const UsagePing={
   },
   hostAllowed(loc){
     if(!loc||loc.protocol!=='https:')return false;
+    /* Preview deploys (branch-name.timeline-studio-c9l.pages.dev) are test copies: never counted */
     const h=String(loc.hostname||'').toLowerCase();
-    return this.HOSTS.includes(h)||h.endsWith('.timeline-studio-c9l.pages.dev');
+    return this.HOSTS.includes(h);
   },
   optedOut(nav,win){
     nav=nav||{};win=win||{};

@@ -1,0 +1,5 @@
+import {browser,wait,show} from './h.mjs'; import {R} from './relay.mjs';
+const b=await browser();let bad=0;const A=(c,m)=>{if(!c){bad++;console.log('✗ '+m)}};
+const p=await b.newPage();const errs=[],reqs=[];p.on('pageerror',e=>errs.push(e.message));p.on('request',r=>reqs.push(r.url()));await p.goto('file://'+R+'index.html');await wait(500);
+await p.evaluate(s=>{App.proj=s;App.migrate();App.sched()},show);await wait(300);A(!errs.length,errs);A(await p.evaluate(()=>document.getElementById('btn-share-live').classList.contains('hidden')&&/Share via Link/.test(document.getElementById('btn-share').textContent)),'menu as before');A(await p.evaluate(()=>document.querySelectorAll('.tl-item').length)===30,'draws');A(!reqs.some(r=>/live|workers/.test(r)),'no live '+reqs);
+await p.goto('file://'+R+'index.html#live='+'a'.repeat(22)+','+'b'.repeat(43));await p.reload();await wait(500);A(/can't open live/.test(await p.evaluate(()=>document.body.innerText)),'says why');A(!reqs.some(r=>/live\/|workers/.test(r)),'still none');console.log(bad?'file: failed':'✓ file: a downloaded copy works alone, without the live option');await b.close();

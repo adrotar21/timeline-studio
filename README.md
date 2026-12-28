@@ -3,7 +3,7 @@
 **A cross-platform, zero-dependency Gantt chart tool for project managers.**
 Download three files. Open `index.html`. Done.
 
-![Version](https://img.shields.io/badge/version-0.49.3-blue)
+![Version](https://img.shields.io/badge/version-0.51.0-blue)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
 ![Files](https://img.shields.io/badge/architecture-3_files-orange)
 
@@ -40,7 +40,7 @@ That's it. No terminal. No package manager. No account.
 
 > **Fonts:** The app loads [DM Sans](https://fonts.google.com/specimen/DM+Sans) and [JetBrains Mono](https://fonts.google.com/specimen/JetBrains+Mono) from Google Fonts for best appearance, but works fine offline with system font fallback.
 
-> **Privacy:** Your project files never leave your device. There is no server that receives your projects and no tracking cookies — the app runs entirely in your browser. The hosted version sends one anonymous random ID and its version number per day so active users can be counted per copy and version (never from downloaded copies, and never with Do Not Track / Global Privacy Control on). See [`docs/PRIVACY.md`](docs/PRIVACY.md) for a full explanation of the architecture and sourced references.
+> **Privacy:** Your project files never leave your device unless you choose **File > Edit together** on [app.timelinestudio.io](https://app.timelinestudio.io), which stores an encrypted copy of that one timeline on a server so a team can work on it (the server can't read it; only people with a link can). The GitHub Pages and downloaded copies don't have that option. Everything else runs entirely in your browser, with no tracking cookies. The hosted version sends one anonymous random ID and its version number per day so active users can be counted per copy and version (never from downloaded copies, and never with Do Not Track / Global Privacy Control on). See [`docs/PRIVACY.md`](docs/PRIVACY.md) for a full explanation of the architecture and sourced references.
 
 ---
 

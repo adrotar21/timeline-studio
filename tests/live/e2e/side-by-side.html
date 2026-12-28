@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Side by side test</title>
+<style>html,body{margin:0;height:100%}body{display:flex;flex-direction:column;gap:4px;background:#222}iframe{flex:1;border:0;background:#fff;width:100%}p{color:#fff;font:14px sans-serif;margin:12px}</style></head>
+<body><p id="p">Two people on one screen, for testing a live timeline on preview copies.<br>Use: side-by-side.html?b=ADDRESS-PART-OF-ANOTHER-PREVIEW#live=… (add &amp;view=KEY-OF-THE-VIEW-ONLY-LINK to give the second person that link)  Each half is a separate address, so each has its own name and storage.</p>
+<script>
+/* Only preview copies of this app can be shown here. */
+const b=new URLSearchParams(location.search).get('b')||'',h=/^#live=[A-Za-z0-9_-]{22},[A-Za-z0-9_-]{43}$/.test(location.hash)?location.hash:'';
+const v=new URLSearchParams(location.search).get('view')||'',h2=h&&/^[A-Za-z0-9_-]{43}$/.test(v)?h.slice(0,28).replace('live','view')+','+v:h;
+if(/^[a-z0-9-]{1,63}$/.test(b)){
+  document.getElementById('p').remove();
+  for(const src of['../../../index.html'+h,'https://'+b+'.timeline-studio-c9l.pages.dev/'+h2]){const f=document.createElement('iframe');f.src=src;f.title=src.startsWith('http')?'Second person':'First person';document.body.append(f)}
+}
+</script></body></html>
