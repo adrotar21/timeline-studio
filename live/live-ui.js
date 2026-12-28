@@ -646,7 +646,7 @@ function share(){
   if(L.on){linkDialog();return}
   const{m,b,f}=dialog('Edit together');
   const p=el('p');p.append('This makes a live version of ',el('b','',App.proj.name||'this timeline'),' for the team to work from. Everyone with the link sees the same thing and can edit it, together or at different times.');
-  const u=el('ul');for(const t of['You get one link for people who can edit and another for people who can only look.','The version you have open now stays on this computer as it is, not connected to the live one.','It is encrypted before it leaves this computer. The key is in the links, so the server can\'t read your timeline, but anyone who has a link can.','It stays until a year has passed with nobody opening it. Earlier versions are kept, and you can save a copy at any time.'])u.append(el('li','',t));
+  const u=el('ul');for(const t of['You get one link for people who can edit and another for people who can only look.','The version you have open now stays on this computer as it is, not connected to the live one.','It is encrypted before it leaves this computer. The key is in the links, so the server can\'t read your timeline, but anyone who has a link can.','It stays for a year after anyone last opened it (90 days if nobody comes back after the first day). Earlier versions are kept, and you can save a copy at any time.'])u.append(el('li','',t));
   b.append(p,u);
   const err=el('div','lv-err');b.append(err);
   const go=btn('btn btn-primary','Make it live',async()=>{
