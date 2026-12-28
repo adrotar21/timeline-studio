@@ -14,8 +14,9 @@ Timeline Studio is a cross-platform, zero-dependency replacement for Office Time
 
 ## Versioning
 - **Scheme:** `0.x.0` = mini-major (feature batches), `0.x.y` = patch/bugfix. Pre-1.0 = beta.
-- **Current:** `v0.49.2` — Usage ping now sends only on the first real click/tap/key press, and the counter records which copy, app version and hour; public aggregate stats at `/v1/stats` for the phone widget. Old bare-ID pings still accepted.
-- **Previous:** `v0.49.1` — Anonymous active-user count: `UsagePing` at the end of `app.js` sends one random ID per browser per day from hosted origins to the Cloudflare Worker in `worker/` (stores only day + ID in D1). See `docs/PRIVACY.md` and `worker/README.md`.
+- **Current:** `v0.49.3` — Safe loading: projects from files, share links and imports are checked before anything is drawn (`_cleanProj()`, first step of `migrate()`), all free text is escaped where it is written, and hosted copies set a page policy so only the site's own script files run. See "Safe Loading" below.
+- **Previous:** `v0.49.2` — Usage ping now sends only on the first real click/tap/key press, and the counter records which copy, app version and hour; public aggregate stats at `/v1/stats` for the phone widget. Old bare-ID pings still accepted.
+- **Earlier:** `v0.49.1` — Anonymous active-user count: `UsagePing` at the end of `app.js` sends one random ID per browser per day from hosted origins to the Cloudflare Worker in `worker/` (stores only day + ID in D1). See `docs/PRIVACY.md` and `worker/README.md`.
 - **Earlier:** `v0.49.0` — F67 Stepped dependency lines: opt-in Office-Timeline-style orthogonal elbow routing for dependency arrows (View → Dependencies → Lines: Curved/Stepped). Shared `_depRoute()`/`_orthoPath()` builders drive both on-screen `rDeps()` and `buildExportSVG()`; tight/backward links double back through the inter-row channel at ±rH/2 (density-aware). Curved remains the default and renders byte-identically.
 - **Earlier:** `v0.48.0` — F52 Compact timeline view: "Row Density" selector (Normal/Compact) in the View dropdown under Scale. Compact tightens row pitch 38→26px and bars 22→15px and shrink-wraps every lane to content on entry, while lanes stay fully resizable: each density stores its own lane heights (`height` vs `heightC` via the preset's `hKey`), so resizes in one mode never disturb the other and switching always restores that mode's exact layout. Flows through right-click/drag row math and export SVG (WYSIWYG). Geometry lives in the extensible `DENSITY_PRESETS` table read via `_rGeom()`; bar height flows through the `--bar-h` CSS var. `toggleDensity` customizable shortcut. Live at `https://adrotar21.github.io/timeline-studio/`.
 - **Beta feedback (Feb 2026):** Two PgM beta testers validated the core product. Discoverability is the #1 gap — see BACKLOG.md for F48 (P1) and related items.
@@ -341,6 +342,16 @@ Output is color-coded (green pass / red fail) with summary stats. Tests mock eng
 See `docs/BACKLOG.md` for the prioritized and sized bug/feature backlog with version history. Completed items are archived in `docs/COMPLETED.md`. Older version history is in `docs/VERSION_HISTORY.md`.
 
 **Backlog management rule:** On each edit to `docs/BACKLOG.md`, all **Done** items must be moved from the Open tables to `docs/COMPLETED.md`. Open tables should only contain active work (Open, Plan, Blocked, Published & Testing).
+
+## Safe Loading (v0.49.3)
+
+Files and share links can come from anyone, so treat every loaded value as untrusted:
+- **`_cleanProj()`** runs first in `migrate()` and on imported rows. `_CLEAN` lists which fields are free text, ids, colors and numbers. Free text is kept exactly as typed; everything else is held to its kind. A new project field that holds free text must be added to `_CLEAN.text`, or it loses `< > " ' & \``.
+- **Escape at the point of writing.** Anything from `_CLEAN.text` (and any date made with `U.fmt()`, since custom formats are free text) goes through `U.esc()` when it is put into HTML or SVG. `showTT()` writes HTML, so text in a `data-tooltip` is escaped twice.
+- **Open links with `U.openUrl()`**, never `window.open()` directly.
+- **Page policy:** hosted copies add a Content-Security-Policy (`script-src 'self'`) at the top of `app.js`. Don't use inline `<script>`, `onclick="…"` attributes or scripts from other sites; they won't run there. Downloaded copies (`file://`) don't have it.
+- **Opening your own recent file in a new tab** uses a one-time ticket in `localStorage` (`tls3_open_…`). A link without one always opens as a shared copy.
+- Tests: `tests/regression/test_safe_loading.js`.
 
 ## Common Patterns
 - Event handlers are wired in `bind()` method
