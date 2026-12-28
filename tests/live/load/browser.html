@@ -41,5 +41,5 @@ async function one(spec){
   return{others:n,items:+I,mode,view,fps:Math.round(gaps.length/el),frameP95:pct(gaps,.95),frameMax:pct(gaps,1),blockedPct:Math.round(busy/el/10),longest:Math.round(long),mouseLateP50:pct(lag,.5),mouseLateP95:pct(lag,.95),redraws:+(draw.length/el).toFixed(1),redrawMs:pct(draw,.5),redrawP95:pct(draw,.95),seenMs:pct(lat,.5),seenP95:pct(lat,.95),changes:lat.length,inPerSec:Math.round((got-g0)/el),sentPerSec:+((mine-m0)/el).toFixed(1),heapMB:mem,cursorsDrawn:cur};
 }
 (async()=>{out.textContent='cores '+navigator.hardwareConcurrency+', speed test '+[bench(),bench(),bench()].join('/')+' ms, '+(navigator.userAgent.match(/(Chrome|Firefox|Version)\/[\d]+/)||[''])[0];
-  for(const r of runs)try{log(JSON.stringify(await one(r)))}catch(e){log(r+' failed: '+(e.stack||e))}log('all done')})();
+  for(const r of runs)try{log(JSON.stringify(await one(r)))}catch(e){log(r+' failed: '+(e.stack||e))}document.getElementById('f').remove();log('all done')})();
 </script></body></html>
