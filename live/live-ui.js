@@ -142,7 +142,7 @@ function onSynced(first){
     if(L.conn.recovered)App.toast('Changes you made here while offline have been added','info',5000);
     L.poll=setInterval(()=>{if(document.visibilityState==='visible')pushNow('me')},1500);setInterval(status,30000);
     if(L.own&&ls.get('tls3_live_fresh','')===L.room)linkDialog('new');
-    if(window.TLSLiveAI&&LiveLoader.aiOn())TLSLiveAI.start(L,{el,btn,dialog,closeDialog,myId,pushNow,editLink,copyText,histDialog,ago,niceVal,dayToX,metrics,ro,ls,personFor});
+    if(window.TLSLiveAI&&LiveLoader.aiOn())TLSLiveAI.start(L,{el,btn,dialog,closeDialog,myId,pushNow,softPanel,editLink,copyText,histDialog,ago,niceVal,dayToX,metrics,ro,ls,personFor});
   }else pullSoon();
   here(true);showPeople();
 }
