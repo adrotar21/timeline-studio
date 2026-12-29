@@ -66,7 +66,7 @@ function lockDown(){
   if(L.locked)return;L.locked=true;
   const m=document.createElement('meta');m.httpEquiv='Content-Security-Policy';
   const ws=RELAY.replace(/^http/,'ws');
-  m.content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' data: blob: "+RELAY+" "+ws+" https://timeline-studio-usage.adamjdrotar.workers.dev https://api.lemonsqueezy.com; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'";
+  m.content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' data: blob: "+RELAY+" "+ws+" https://timeline-studio-usage.adamjdrotar.workers.dev "+App._licenseHost()+"; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'";
   document.head.appendChild(m);
 }
 async function begin(room,key,model,how){
@@ -887,7 +887,7 @@ function restore(m,at){
 }
 
 /* A page opened before an update loads these files later. If its own part is older, it has to be reloaded first. */
-const BUILD='2026-12-29b';
+const BUILD='2026-12-29c';
 const fresh=f=>(...a)=>{
   if(typeof LiveLoader==='undefined'||LiveLoader.BUILD===BUILD)return f(...a);
   if(f===open){try{if(!sessionStorage.getItem('tls3_reloaded')){sessionStorage.setItem('tls3_reloaded','1');location.reload();return}}catch(e){}}

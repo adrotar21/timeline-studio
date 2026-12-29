@@ -1,6 +1,6 @@
 # Phase D: Go Live — Embedded Checkout & End-to-End Testing
 
-> **Status:** Planning — to be implemented after Phase C (Visual Polish) is deployed and validated on `app.timelinestudio.io`.
+> **Status:** Replaced by `worker-license/` (Stripe, own license keys) in v0.53.0. Kept for reference only: Lemon Squeezy closes on 2027-03-31.
 
 ## Context
 
