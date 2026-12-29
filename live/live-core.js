@@ -227,17 +227,17 @@ class LiveModel{
       for(const l of list)l.subSwimlanes=sortBy(per.get(l.id),'subs');
     }
     if(D.items&&D.items.size){
-      const items=byId(p.items);let resort=false;
+      const items=byId(p.items);let resort=false,count=Object.keys(sh.items).length;
       for(const id of D.items){
         const rec=this._read('items',id),old=sh.items[id];
-        if(!rec){if(old){delete sh.items[id];items.delete(id);ch.gone.add(id);ch.items.add(id);ch.any=resort=true}continue}
-        if(!old&&Object.keys(sh.items).length>=LIMITS.items)continue;
+        if(!rec){if(old){delete sh.items[id];count--;items.delete(id);ch.gone.add(id);ch.items.add(id);ch.any=resort=true}continue}
+        if(!old&&count>=LIMITS.items)continue;
         if(old&&eq(sortKeys(rec),sortKeys(old)))continue;
         let o=items.get(id);if(!o){o={id,deps:[]};items.set(id,o);resort=true}
         if(!old||old._o!==rec._o)resort=true;
         patch(o,rec,old,F_ITEM);
         o.deps=Object.keys(rec).filter(k=>k.startsWith('dep:')).sort((a,b)=>rec[a].n-rec[b].n||(a<b?-1:1)).map(k=>({id:k.slice(4),type:rec[k].type,lag:rec[k].lag}));
-        sh.items[id]=rec;ch.items.add(id);ch.any=true;
+        if(!old)count++;sh.items[id]=rec;ch.items.add(id);ch.any=true;
       }
       if(resort){const list=sortBy([...items.values()].filter(i=>sh.items[i.id]),'items');p.items.splice(0,p.items.length,...list)}
     }
@@ -364,7 +364,7 @@ function describe(before,after,chg){
 const cleanEntry=e=>{
   if(!e||typeof e!=='object'||typeof e.t!=='number'||!isFinite(e.t))return null;
   const T=TEXT(120),a=ONE(['add','del','edit','many','back'],'edit')(e.a);
-  return{t:e.t,u:ID(e.u),n:T(e.n).slice(0,40)||'Someone',a,c:ONE(['items','lanes','subs','meta'],'items')(e.c),id:ID(e.id),x:T(e.x),k:NUM(0,1e5,0)(e.k),
+  return{t:e.t,u:ID(e.u),n:T(e.n).slice(0,40)||'Someone',a,c:ONE(['items','lanes','subs','meta'],'items')(e.c),id:ID(e.id),x:T(e.x),k:NUM(0,1e5,0)(e.k),...(T(e.v)?{v:T(e.v).slice(0,40)}:{}),
     f:Array.isArray(e.f)?e.f.slice(0,12).filter(Array.isArray).map(q=>q.length>1?[T(q[0]),T(q[1]),T(q[2])]:[T(q[0])]):[]};
 };
 /* Recent changes: one sealed record per person and thing, updated while they keep working on it.
@@ -374,7 +374,8 @@ class LiveFeed{
   static get MAX(){return 120}
   add(before,after,chg,first){
     const d=describe(before,after,chg),now=Date.now();if(!d.list.length)return;
-    if(d.list.length>6){const e=d.list.find(x=>x.id===first)||d.list[0];this._put('many',{a:'many',c:e.c,id:e.id,x:e.x,k:d.list.length-1,f:[]},now,false);return}
+    if(this.via)for(const e of d.list)e.v=this.via;   // accepted from an AI's suggestion
+    if(d.list.length>6){const e=d.list.find(x=>x.id===first)||d.list[0];this._put('many',{a:'many',c:e.c,id:e.id,x:e.x,k:d.list.length-1,f:[],...(this.via?{v:this.via}:{})},now,false);return}
     for(const e of d.list)this._put(e.c+'/'+e.id,e,now,true);
   }
   note(o){this._put('n'+Math.random(),o,Date.now(),false)}
@@ -386,7 +387,7 @@ class LiveFeed{
       else if(e.a==='add'){if(o.a==='del'){this._drop(id,h);return}o.a='add';o.f=e.f}
       else if(o.a==='add'){const w=e.f.find(q=>q[0]==='start'||q[0]==='date');if(w)o.f=[['on','',w[2]]]}
       else for(const q of e.f){const p=o.f.find(x=>x[0]===q[0]);if(!p)o.f.push(q);else if(q.length>1){p[2]=q[2];if(p[1]===p[2])o.f=o.f.filter(x=>x!==p)}}
-      o.x=e.x;o.t=now;if(!o.f.length&&o.a==='edit'){this._drop(id,h);return}
+      o.x=e.x;o.t=now;if(e.v)o.v=e.v;else delete o.v;if(!o.f.length&&o.a==='edit'){this._drop(id,h);return}
     }else{h={k:now.toString(36).padStart(9,'0')+'.'+LiveCrypto.token(4),e:{...e,f:e.f.map(q=>[...q]),t:now}};if(join)this.open.set(id,h)}
     this.todo.add(h);clearTimeout(this._t);this._t=setTimeout(()=>this.flush(),2500);
   }
@@ -489,7 +490,7 @@ const Store={
   async _tx(mode,fn){try{const db=await this._db();const tx=db.transaction('unsent',mode),q=fn(tx.objectStore('unsent'));const v=await new Promise((ok,no)=>{tx.oncomplete=()=>ok(q&&q.result);tx.onerror=()=>no(tx.error)});db.close();return v}catch(e){return undefined}},
   /* One record per open tab, so that tabs can't overwrite or clear each other's unsent work. Records that a
      closed tab left behind are taken along by whichever tab connects next. */
-  tab:LiveCrypto.token(6),
+  get tab(){return this._tab||(this._tab=LiveCrypto.token(6))},   // on first use: the AI connector loads this file where nothing random is allowed at start
   _all:room=>IDBKeyRange.bound(room,room+'~'),   // room names all have the same length
   async list(room){const k=await this._tx('readonly',s=>s.getAllKeys(this._all(room))),v=await this._tx('readonly',s=>s.getAll(this._all(room)));return(k||[]).map((x,i)=>[x,v&&v[i]]).filter(e=>e[1]&&e[1].byteLength)},
   put(room,u8){return this._tx('readwrite',s=>s.put(u8,room+'/'+this.tab))},
@@ -668,6 +669,6 @@ class LiveLink{
   destroy(){this.closed=true;this.gen++;clearInterval(this._ping);clearTimeout(this._rt);clearTimeout(this._td);removeEventListener('online',this._online);try{this.ws&&this.ws.close()}catch(e){}this.ws=null}
 }
 
-root.TLSLiveCore={LiveModel,LiveFeed,describe,cleanEntry,LiveCrypto,LiveLink,Store,orderKeys,mergeDialog,proofOfWork,sha256words,PERSONAL,LIVE_FORMAT,Y,clean:{ID,HEX,TEXT,URLX}};
+root.TLSLiveCore={BUILD:'2026-12-29a',LiveModel,LiveFeed,describe,cleanEntry,LiveCrypto,LiveLink,Store,orderKeys,mergeDialog,proofOfWork,sha256words,PERSONAL,LIVE_FORMAT,Y,clean:{ID,HEX,TEXT,URLX}};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.TLSLiveCore;
 })(typeof window!=='undefined'?window:globalThis);

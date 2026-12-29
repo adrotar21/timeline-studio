@@ -1,0 +1,7 @@
+// large timelines through the connector: short form, pages, lane and find
+import {plan} from './plan.mjs';import '../../../ai/ai-core.js';const A=globalThis.TLSAI;let ok=0,bad=0;const is=(c,m)=>{c?ok++:bad++;console.log(c?'✓':'✗',m)};
+const big=n=>{const p=JSON.parse(JSON.stringify(plan));p.people={};while(p.items.length<n){const i=JSON.parse(JSON.stringify(plan.items[p.items.length%9]));i.id='x'+p.items.length;i.name+=' '+p.items.length;i.deps=[];p.items.push(i)}return p};
+for(const n of [9,300,1000,3000]){const p=big(n),o=A.outline(p,'2026-12-28'),full=JSON.stringify(o).length,r=A.part(o),len=JSON.stringify(r).length;let ids=new Set(),pages=1;if(r.page){pages=+r.page.split(' ')[2];for(let k=1;k<=pages;k++){const q=A.part(o,{page:k});is(JSON.stringify(q).length<80000,n+' items, page '+k+': '+JSON.stringify(q).length);q.items_in_short_form.rows.forEach(x=>ids.add(x[0]))}}else r.items.forEach(x=>ids.add(x.id));
+ is(ids.size===n,n+' items: all there in '+pages+' part(s), '+full+' → '+len+' characters')}
+const o=A.outline(big(1000),'2026-12-28');let r=A.part(o,{find:'camera 100'});is(r.items&&r.items.length&&r.items.every(i=>/camera/i.test(i.name)),'find gives items in full: '+r.items_shown);r=A.part(o,{lane:'hardware'});is((r.items||r.items_in_short_form.rows).length>300,'lane: '+r.items_shown+' '+(r.page||''));is(A.part(o,{lane:'Nope'}).bad,'unknown lane');
+console.log(ok+' passed, '+bad+' failed');

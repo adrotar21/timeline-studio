@@ -20,6 +20,8 @@ body.theme-midnight{--bg0:#0a0e17;--bg1:#111827;--bg2:#1f2937;--bg3:#374151;--br
 #toolbar{display:flex;align-items:center;justify-content:space-between;height:42px;padding:0 10px;background:var(--bg1);border-bottom:1px solid var(--brd);z-index:550;flex-shrink:0;position:relative}
 .toolbar-left,.toolbar-right{display:flex;align-items:center;gap:3px}
 .toolbar-center{display:flex;align-items:center;gap:6px;position:absolute;left:50%;transform:translateX(-50%)}
+.toolbar-left{min-width:0;flex:1 1 auto}.toolbar-left>*{flex:none}.toolbar-left>.project-name-display{flex:0 1 auto;min-width:60px}
+.toolbar-right{flex:none}
 .app-brand{margin-right:4px;display:flex;align-items:center}
 .app-brand img{border-radius:4px;display:block}
 body.theme-warm .app-brand img{filter:hue-rotate(152deg) saturate(0.65)}
@@ -58,6 +60,21 @@ body.theme-midnight .app-brand img{filter:hue-rotate(11deg) brightness(1.25)}
 .save-dd-tog{padding:4px 3px!important}
 .save-dropdown{position:absolute;top:100%;left:0;background:var(--bg2);border:1px solid var(--brd);border-radius:5px;min-width:140px;z-index:200;box-shadow:0 6px 20px rgba(0,0,0,.3)}
 .save-dropdown.dd-wide{min-width:210px}
+/* On a narrow window the top bar gives up its spare room first, then the words of the view switch, and only then other words */
+@media (max-width:1100px){#toolbar{gap:8px}.toolbar-center{position:static;transform:none;flex:none}}
+@media (max-width:900px){.view-btn{padding:4px 9px}.view-btn svg{display:block}.view-btn span{display:none}.toolbar-separator{margin:0 2px}}
+@media (max-width:760px){.toolbar-btn>span{display:none}.toolbar-left>.toolbar-separator,.toolbar-right>.toolbar-separator{display:none}}
+/* AI and Share in the top bar. Only where live timelines exist (html.tg-on) */
+.tg-ai,.tg-share{display:flex;align-items:center;gap:5px;height:26px;padding:0 10px;border-radius:6px;font:600 11.5px/1 var(--font);white-space:nowrap;cursor:pointer;flex:none}
+.tg-ai{margin-right:3px;border:1px solid #8b5cf6;background:rgba(124,58,237,.13);color:var(--tx1)}
+.tg-ai:hover,.tg-ai.on{background:rgba(124,58,237,.3)}
+.tg-ai.wait{border-color:#7c3aed;background:#7c3aed;color:#fff}.tg-ai.wait:hover{background:#6d28d9}
+.tg-share{border:none;background:var(--acc);color:#fff}.tg-share:hover{background:var(--acc2)}
+.tg-ai.hidden,.tg-sep.hidden,#share-group.hidden{display:none}
+.tg-ai:focus-visible,.tg-share:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media print{.tg-ai,.tg-share{display:none!important}}
+.tg-menu{left:auto;right:0;margin-top:5px;width:262px}
+.tg-menu .save-dd-item{align-items:flex-start;padding:9px 12px;gap:8px}.tg-menu b,.tg-menu small{display:block}.tg-menu b{font-weight:600;color:var(--tx1)}.tg-menu small{margin-top:2px;font-size:10.5px;line-height:1.35;color:var(--tx2)}
 .dd-section{padding:6px 12px}
 .dd-section-label{font-size:10px;font-weight:600;color:var(--tx3);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px}
 .dd-inline{display:flex;align-items:center;gap:6px}
@@ -169,33 +186,26 @@ body.theme-midnight .app-brand img{filter:hue-rotate(11deg) brightness(1.25)}
 .view-toggle{display:flex;background:var(--bg2);border-radius:6px;padding:2px}
 .view-btn{padding:4px 12px;border:none;background:transparent;color:var(--tx3);border-radius:5px;cursor:pointer;font-family:var(--font);font-size:11.5px;font-weight:500;transition:all .12s}
 .view-btn.active{background:var(--acc);color:#fff}
+.view-btn svg{display:none;margin:auto}
 .view-btn:not(.active):hover{color:var(--tx1)}
 .status-btn{gap:3px!important;font-size:10px!important}.status-label{font-size:9px;text-transform:uppercase;letter-spacing:.3px}
 .status-btn.on{background:var(--accL);color:var(--acc)}.status-btn.warn{background:rgba(210,153,34,.15);color:var(--warn)}
 .dep-conflict-btn{background:rgba(229,83,75,.15)!important;color:var(--danger)!important;font-weight:600;animation:pulse-warn 1.5s infinite}
 @keyframes pulse-warn{0%,100%{opacity:1}50%{opacity:.7}}
 
-/* Mode indicator pills — absolutely positioned so expansion grows rightward without shifting the view toggle */
-.pill-group{display:flex;align-items:center;gap:3px;position:absolute;left:100%;margin-left:6px;top:50%;transform:translateY(-50%)}
-.pill{display:flex;align-items:center;justify-content:center;gap:0;padding:4px 4px;border-radius:5px;font-size:10px;font-weight:600;letter-spacing:.3px;cursor:default;white-space:nowrap;overflow:hidden;max-width:26px;height:28px;box-sizing:border-box;transition:max-width .25s ease,padding .25s ease}
-.pill-icon{font-size:12px;flex-shrink:0;line-height:1;width:100%;text-align:center}
-.pill-count{font-size:9px;margin-left:3px;flex-shrink:0;transition:opacity .15s ease .05s,max-width .2s ease}
-.pill-hide.has-count{max-width:44px;justify-content:flex-start;padding:4px 6px}
-.pill-hide.has-count .pill-icon{width:auto;text-align:left}
-.pill-text,.pill-x{opacity:0;max-width:0;overflow:hidden;margin:0;padding:0;transition:opacity .2s ease,max-width .25s ease;pointer-events:none}
-.pill-text{font-size:10px;white-space:nowrap}
-.pill-x{background:none;border:none;cursor:pointer;font-size:14px;font-weight:400;line-height:1;flex-shrink:0;color:inherit}
-.pill-x:hover{opacity:1!important}
-/* Hover expansion — .pill-hover class adds 200ms collapse delay via JS */
-.pill-group:hover .pill,.pill-group.pill-hover .pill{max-width:170px;justify-content:flex-start;padding:4px 7px}
-.pill-group:hover .pill-icon,.pill-group.pill-hover .pill-icon{width:auto;text-align:left}
-.pill-group:hover .pill-text,.pill-group.pill-hover .pill-text{opacity:1;max-width:110px;margin-left:5px;pointer-events:auto}
-.pill-group:hover .pill-x,.pill-group.pill-hover .pill-x{opacity:.5;max-width:20px;padding:0 0 0 5px;pointer-events:auto}
-.pill-group:hover .pill-count,.pill-group.pill-hover .pill-count{opacity:0;max-width:0;margin:0}
+/* What is switched on or selected: a strip under the timeline. It takes its own row, so it covers nothing */
+.pill-group{display:flex;align-items:center;gap:6px;flex:none;height:26px;padding:0 10px;background:var(--bg1);border-top:1px solid var(--brd);overflow:hidden;position:relative;z-index:60}
+.pill{display:flex;align-items:center;gap:5px;height:20px;padding:0 3px 0 8px;border-radius:4px;font-size:10.5px;font-weight:600;letter-spacing:.2px;cursor:default;white-space:nowrap;box-sizing:border-box}
+.pill-icon{font-size:11px;line-height:1}
+.pill-count{display:none}
+.pill-x{width:18px;height:18px;padding:0;border:none;border-radius:4px;background:none;color:inherit;font-size:14px;line-height:1;cursor:pointer;opacity:.7}
+.pill-x:hover{opacity:1;background:rgba(127,127,127,.22)}
+.pill-x:focus-visible{outline:2px solid var(--acc)}
+body:has(#pres-toolbar:not(.hidden)) .pill-group{display:none}
 /* Color variants */
-.pill-lock{background:rgba(234,179,8,.15);color:#b45309}
-.pill-hide{background:rgba(239,68,68,.15);color:#dc2626}
-.pill-auto{background:rgba(46,134,171,.15);color:#2E86AB}
+.pill-lock{background:rgba(251,191,36,.14);color:#fbbf24}
+.pill-hide{background:rgba(248,113,113,.14);color:#fca5a5}
+.pill-auto{background:rgba(103,197,227,.14);color:#7dd3ee}
 /* Glow hint animations */
 @keyframes pill-glow-lock{0%{box-shadow:0 0 0 0 rgba(234,179,8,0)}30%{box-shadow:0 0 8px 3px rgba(234,179,8,.5)}100%{box-shadow:0 0 0 0 rgba(234,179,8,0)}}
 @keyframes pill-glow-hide{0%{box-shadow:0 0 0 0 rgba(239,68,68,0)}30%{box-shadow:0 0 8px 3px rgba(239,68,68,.5)}100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}}
@@ -208,22 +218,14 @@ body.theme-light .pill-lock{background:rgba(234,179,8,.12);color:#92400e}
 body.theme-light .pill-hide{background:rgba(239,68,68,.1);color:#b91c1c}
 body.theme-light .pill-auto{background:rgba(46,134,171,.1);color:#1e6f8f}
 /* Theme: Midnight */
-body.theme-midnight .pill-lock{background:rgba(251,191,36,.12);color:#fbbf24}
-body.theme-midnight .pill-hide{background:rgba(248,113,113,.12);color:#f87171}
-body.theme-midnight .pill-auto{background:rgba(103,197,227,.12);color:#67c5e3}
-.pill-fp{background:rgba(139,92,246,.15);color:#7c3aed}
+.pill-fp{background:rgba(167,139,250,.16);color:#c4b5fd}
 body.theme-light .pill-fp{background:rgba(139,92,246,.1);color:#6d28d9}
-body.theme-midnight .pill-fp{background:rgba(167,139,250,.12);color:#a78bfa}
 /* Selection count pill — subtle, neutral tone */
-.pill-sel{background:rgba(148,163,184,.15);color:#64748b}
-.pill-sel.has-count{max-width:44px;justify-content:flex-start;padding:4px 6px}
-.pill-sel.has-count .pill-icon{width:auto;text-align:left}
+.pill-sel{background:rgba(148,163,184,.18);color:#cbd5e1}
 body.theme-light .pill-sel{background:rgba(100,116,139,.1);color:#475569}
-body.theme-midnight .pill-sel{background:rgba(148,163,184,.12);color:#94a3b8}
 /* Critical Path pill — orange/amber matching crit-path stroke (#fb8500) */
-.pill-cp{background:rgba(251,133,0,.15);color:#fb8500}
-body.theme-light .pill-cp{background:rgba(251,133,0,.1);color:#c26900}
-body.theme-midnight .pill-cp{background:rgba(251,133,0,.12);color:#fb8500}
+.pill-cp{background:rgba(251,133,0,.16);color:#fdba74}
+body.theme-light .pill-cp{background:rgba(251,133,0,.1);color:#964f00}
 @keyframes pill-glow-cp{0%{box-shadow:0 0 0 0 rgba(251,133,0,0)}30%{box-shadow:0 0 8px 3px rgba(251,133,0,.5)}100%{box-shadow:0 0 0 0 rgba(251,133,0,0)}}
 .pill-cp.pill-hint{animation:pill-glow-cp 1s ease-out}
 
@@ -693,7 +695,7 @@ body.theme-light .toggle-slider::after{background:#fff;box-shadow:0 1px 3px rgba
 .toast-success{background:var(--success);color:#fff}.toast-error{background:var(--danger);color:#fff}.toast-info{background:#1a2332;color:#fff}.toast-warn{background:var(--warn);color:#1a1a1a}
 .toast-action{margin-left:10px;text-decoration:underline;cursor:pointer;opacity:.9;font-weight:600}.toast-action:hover{opacity:1}
 @keyframes toastIn{from{opacity:0;transform:translateX(-50%) translateY(8px)}}
-@media print{#toolbar,#props-panel,#data-container,.modal,#ctx-menu,#dt-ctx-menu,#dt-ctx-input,#tooltip,#data-filter-bar{display:none!important}#tl-container{overflow:visible!important}#tl-watermark{display:block!important}}
+@media print{#toolbar,.pill-group,#props-panel,#data-container,.modal,#ctx-menu,#dt-ctx-menu,#dt-ctx-input,#tooltip,#data-filter-bar{display:none!important}#tl-container{overflow:visible!important}#tl-watermark{display:block!important}}
 /* Settings sections */
 .settings-section{margin-bottom:20px;padding-bottom:14px;border-bottom:1px solid var(--brd)}
 .settings-section:last-child{border-bottom:none;margin-bottom:0}

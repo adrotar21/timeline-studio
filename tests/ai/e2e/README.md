@@ -1,0 +1,13 @@
+# Browser checks for the AI suggestions (trial)
+
+- `button.mjs`: the AI button always opens the list: tab hidden, connection lost, double click, other views
+- `header.mjs`: the top bar and the strip at the bottom: alone, on a copy without live editing, live, view only, offline
+- `release.mjs`: the release set-up: the relay's private door, the connector as a Worker of its own, limits, off switches (first: `node worker-ai/build.mjs release dist/ai-release.mjs`)
+- `person.mjs`: what a person sees when something fails while going through suggestions
+- `errors.mjs`: what an AI is told, for every way a call can fail
+- `mix.mjs`: a page left open during an update
+- `fuzz-real.mjs`: draws the list 1,500 times while the timeline changes underneath
+- `big.mjs`: large timelines in parts
+
+They expect the app, the relay (`worker-live/`) and the connector (`_worker.js`) running locally in miniflare on ports
+8300, 8965 and 9200 (`mix.mjs` also an older copy on 8400), and playwright and miniflare installed beside them.
