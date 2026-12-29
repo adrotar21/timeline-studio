@@ -40,7 +40,7 @@ That's it. No terminal. No package manager. No account.
 
 > **Fonts:** The app loads [DM Sans](https://fonts.google.com/specimen/DM+Sans) and [JetBrains Mono](https://fonts.google.com/specimen/JetBrains+Mono) from Google Fonts for best appearance, but works fine offline with system font fallback.
 
-> **Privacy:** Your project files never leave your device unless you choose **File > Edit together** on [app.timelinestudio.io](https://app.timelinestudio.io), which stores an encrypted copy of that one timeline on a server so a team can work on it (the server can't read it; only people with a link can). The GitHub Pages and downloaded copies don't have that option. Everything else runs entirely in your browser, with no tracking cookies. The hosted version sends one anonymous random ID and its version number per day so active users can be counted per copy and version (never from downloaded copies, and never with Do Not Track / Global Privacy Control on). See [`docs/PRIVACY.md`](docs/PRIVACY.md) for a full explanation of the architecture and sourced references.
+> **Privacy:** Your project files never leave your device unless you choose **Share > Edit together**, which stores an encrypted copy of that one timeline on a server so a team can work on it (the server can't read it; only people with a link can). Downloaded copies don't have that option. Everything else runs entirely in your browser, with no tracking cookies. The hosted version sends one anonymous random ID and its version number per day so active users can be counted per copy and version (never from downloaded copies, and never with Do Not Track / Global Privacy Control on). See [`docs/PRIVACY.md`](docs/PRIVACY.md) for a full explanation of the architecture and sourced references.
 
 ---
 
@@ -99,7 +99,7 @@ Start by laying out your timeline manually -- drag items where they make sense, 
 
 ### Live timelines and AI suggestions
 
-Only in the copy at [app.timelinestudio.io](https://app.timelinestudio.io), and only when you choose it.
+Not in downloaded copies, and only when you choose it. At work, check first that your company allows a timeline on a server outside it.
 
 - **Share > Edit together** -- everyone with the link works on the same timeline, end-to-end encrypted, no accounts
 - **AI suggestions** -- give Claude, Codex, ChatGPT or another AI tool the link of a live timeline. It reads the timeline and suggests changes; you accept or skip each one. If you switch it on for a timeline, an AI can also set a status, progress or owner and add a note or a link by itself, each with an undo

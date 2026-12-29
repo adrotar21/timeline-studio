@@ -2,11 +2,13 @@
 
 **Timeline Studio** is designed so that your project files never leave your computer. This isn't a policy decision — it's how the app is built.
 
-There is one exception, and only if you choose it: **File > Edit together** on [app.timelinestudio.io](https://app.timelinestudio.io) puts an encrypted copy of that one timeline on a server, so that a team can work on it together. The server can't read it. See [Editing together](#editing-together-live-timelines). If you then give that timeline's link to an AI, the AI and its company can read it: see [Working with an AI](#working-with-an-ai). The GitHub Pages copy (`adrotar21.github.io`) and downloaded copies don't have this option at all: there, no server ever receives a timeline in any form.
+There is one exception, and only if you choose it: **Share > Edit together** puts an encrypted copy of that one timeline on a server, so that a team can work on it together. The server can't read it. See [Editing together](#editing-together-live-timelines). If you then give that timeline's link to an AI, the AI and its company can read it: see [Working with an AI](#working-with-an-ai). Downloaded copies don't have this option at all: there, no server ever receives a timeline in any form.
+
+**At work:** live timelines from the GitHub Pages copy (`adrotar21.github.io`) are stored on the same Timeline Studio server, outside your company. Check that your company allows that before you make one live or give one to an AI. Working on your own in that copy is as it always was.
 
 Everywhere else, no server receives your projects, and there is no mechanism for your project data to be collected, even accidentally. The hosted app does send one anonymous random ID and its version number once a day so we can count how many people use it — see [Anonymous usage count](#anonymous-usage-count) below.
 
-**App links:** [https://app.timelinestudio.io](https://app.timelinestudio.io) (hosted on Cloudflare Pages, with Edit together) and [https://adrotar21.github.io/timeline-studio/](https://adrotar21.github.io/timeline-studio/) (hosted on GitHub Pages, without it)
+**App links:** [https://app.timelinestudio.io](https://app.timelinestudio.io) (hosted on Cloudflare Pages) and [https://adrotar21.github.io/timeline-studio/](https://adrotar21.github.io/timeline-studio/) (hosted on GitHub Pages)
 
 ![Privacy Architecture](screenshots/privacy-architecture.png)
 
@@ -55,7 +57,7 @@ If you buy a license, our license service stores your email address, the key, an
 
 ## Editing together (live timelines)
 
-Everything above is about working on your own, which is how the app always starts. **File > Edit together** is different, and only happens if you choose it. It is offered on **app.timelinestudio.io** only. The GitHub Pages copy and downloaded copies don't show it, don't load its files and can't open a live link:
+Everything above is about working on your own, which is how the app always starts. **File > Edit together** is different, and only happens if you choose it. It is offered on **app.timelinestudio.io** and in the GitHub Pages copy. Downloaded copies don't show it, don't load its files and can't open a live link:
 
 - **What leaves your computer:** an encrypted copy of that one timeline, and while it is open, encrypted changes, names and cursor positions. Your own version and your file stay where they are.
 - **Who can read it:** anyone you give the link to. The key is in the last part of the link, which browsers never send to a server, so the server that passes messages along cannot read them. Treat a link like the file itself: whoever has the edit link can open **and change** the timeline, and whoever has the view-only link can open it and see changes as they happen. The person who made it can replace the links if one reaches the wrong person.

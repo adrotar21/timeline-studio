@@ -44,8 +44,8 @@ await run('down',8210,{
  'switched off with PAUSED':async X=>{
   const a=await person(X.b,X.url+'#live='+'z'.repeat(22)+','+'k'.repeat(43));await until(()=>ev(a,()=>/switched off/.test(document.querySelector('.lv-card-t')?.textContent||'')),9000,'card');const t=await ev(a,()=>document.querySelector('.lv-card').innerText);X.assert(/safe/.test(t)&&!/free limit|\d:\d/.test(t),t);
   const s=await person(X.b,X.url,{solo:show});await s.click('#btn-file-menu');await s.click('#btn-share-live');await s.click('#lv-modal .btn-primary');await until(()=>ev(s,()=>/switched off/.test(document.querySelector('.lv-err').textContent)),15000,'told')},
- 'the GitHub copy: no live editing, nothing loaded, nothing sent':async X=>{
-  const B='https://adrotar21.github.io/timeline-studio/',{p,out,inn}=await at(X,B);await p.click('#btn-file-menu');const m=await ev(p,()=>document.getElementById('file-dropdown').innerText);
+ 'a copy at an address that is not on the list: no live editing, nothing loaded, nothing sent':async X=>{
+  const B='https://someone.github.io/timeline-studio/',{p,out,inn}=await at(X,B);await p.click('#btn-file-menu');const m=await ev(p,()=>document.getElementById('file-dropdown').innerText);
   X.assert(!/live|together|send a copy/i.test(m)&&/Share via Link/.test(m),'File menu as before: '+m.replace(/\n/g,' | '));await p.click('#btn-help');X.assert(!/live timeline|edit together/i.test(await ev(p,()=>document.getElementById('help-body').innerText)),'help');
   X.assert(!inn.some(x=>x.startsWith('live/'))&&!p.ws.length&&!out.some(x=>/studio-live/.test(x)),'nothing of live/ loaded: '+inn);X.assert(!await ev(p,()=>document.querySelector('.toast')?.innerText.includes('Old live one')),'no reminder');
   const q=await at(X,B,'#live='+'z'.repeat(22)+','+'k'.repeat(43));const t=await ev(q.p,()=>document.querySelector('#live-refused')?.innerText||'');X.assert(/can't open live timelines/.test(t)&&/Nothing was opened or sent/.test(t),'clear message: '+t);await q.p.screenshot({path:'d_refused.png'});
