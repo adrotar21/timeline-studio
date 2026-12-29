@@ -23,10 +23,7 @@ body.theme-midnight{--bg0:#0a0e17;--bg1:#111827;--bg2:#1f2937;--bg3:#374151;--br
 .toolbar-left{min-width:0;flex:1 1 auto}.toolbar-left>*{flex:none}.toolbar-left>.project-name-display{flex:0 1 auto;min-width:60px}
 .toolbar-right{flex:none}
 .app-brand{margin-right:4px;display:flex;align-items:center}
-.app-brand img{border-radius:4px;display:block}
-body.theme-warm .app-brand img{filter:hue-rotate(152deg) saturate(0.65)}
-body.theme-light .app-brand img{filter:brightness(0.92)}
-body.theme-midnight .app-brand img{filter:hue-rotate(11deg) brightness(1.25)}
+.app-brand img{display:block}
 .project-name-display{cursor:pointer;padding:2px 8px;border-radius:4px;font-size:13px;font-weight:600;color:var(--tx1);min-width:80px;max-width:220px;overflow:hidden;transition:background .12s;display:flex;flex-direction:column;align-items:flex-start;gap:0}
 .project-name-display:hover{background:var(--bg2)}
 #project-name-text{font-style:italic;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
