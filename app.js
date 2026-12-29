@@ -807,8 +807,23 @@ const App={
       if(typeof v.name!=='string'||!v.name)v.name='Untitled view';
       if(typeof v.created!=='number')v.created=Date.now();
       if(!v.slStates||typeof v.slStates!=='object')v.slStates={};
+      this._mendView(v,p.swimlanes);
     });
     if(!p.version||p.version<3)p.version=3;
+  },
+
+  /* Copy links shorten field names (SK), and opening one gives the long names back. In a saved view that also
+     caught two things that were never shortened: `c`, how a lane is collapsed, came back as `color`, and a lane id
+     that looks like a short name (`a`) as the long one. Nothing was lost, so put both right, also in files saved from such a copy. */
+  _mendView(v,lanes){
+    const own=(o,ids)=>{for(const k of Object.keys(o))if(!ids.has(k)&&Object.prototype.hasOwnProperty.call(SK,k)&&ids.has(SK[k])&&!(SK[k] in o)){o[SK[k]]=o[k];delete o[k]}};
+    own(v.slStates,new Set(lanes.map(l=>l.id)));
+    const subIds=new Set(lanes.flatMap(l=>(l.subSwimlanes||[]).map(s=>s.id)));
+    for(const e of Object.values(v.slStates)){
+      if(!e||typeof e!=='object')continue;
+      if(e.c==null&&['minimized','collapsed','expanded'].includes(e.color)){e.c=e.color;delete e.color}
+      if(e.subs&&typeof e.subs==='object')own(e.subs,subIds);
+    }
   },
 
   _getStatusDef(statusId){
@@ -1536,10 +1551,10 @@ const App={
     for(const k of projStrip)if(JSON.stringify(p[k])===JSON.stringify(def[k]))delete p[k];
     /* holidays — strip if empty */
     if(Array.isArray(p.holidays)&&!p.holidays.length)delete p.holidays;
-    /* statusDefs — strip if all 7 match canonical defaults */
+    /* statusDefs — strip if all 7 match canonical defaults (older projects have no desc, which is not an edit) */
     if(Array.isArray(p.statusDefs)&&p.statusDefs.length===7){
       const canon=def.statusDefs;
-      const match=p.statusDefs.every((s,i)=>s.id===canon[i].id&&s.name===canon[i].name&&s.color===canon[i].color&&s.shortName===canon[i].shortName&&s.emoji===canon[i].emoji);
+      const match=p.statusDefs.every((s,i)=>s.id===canon[i].id&&s.name===canon[i].name&&(s.desc==null||s.desc===canon[i].desc)&&s.color===canon[i].color&&s.shortName===canon[i].shortName&&s.emoji===canon[i].emoji);
       if(match)delete p.statusDefs;
     }
     /* statusDisplay — strip if matches default */
