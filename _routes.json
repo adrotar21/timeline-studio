@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "include": ["/mcp", "/connector", "/connector-check.js", "/sample"],
+  "exclude": []
+}
