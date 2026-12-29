@@ -12,7 +12,8 @@
 (function(){
 'use strict';
 const A=window.TLSAI,C=window.TLSLiveCore,te=new TextEncoder(),td=new TextDecoder();
-const CONNECTOR=location.protocol==='http:'?'http://'+location.hostname+':'+(+location.port+900)+'/mcp':'https://ai.timelinestudio.io/mcp';   // the second address does not exist yet
+/* TRIAL: the connector sits beside this copy of the app. The public app has none. */
+const CONNECTOR=(location.protocol==='http:'?'http://'+location.hostname+':'+(+location.port+900):location.origin)+'/mcp';
 let L,H,map,sets=[],open=false,hover='';
 const waiting=()=>sets.reduce((n,s)=>n+s.ch.filter((c,i)=>c&&!s.done[i]).length,0);
 
@@ -317,6 +318,7 @@ const enc=encodeURIComponent;
 const TOOLS=[
   ['Claude','Web, desktop and phone. Opens Claude with the address filled in; press Add.',()=>'https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName='+enc('Timeline Studio')+'&connectorUrl='+enc(CONNECTOR),'Add to Claude'],
   ['Grok Build (was Cursor)','Opens the app and asks to install; press Install.',()=>'cursor://anysphere.cursor-deeplink/mcp/install?name='+enc('Timeline Studio')+'&config='+enc(btoa(JSON.stringify({url:CONNECTOR}))),'Add to Grok Build'],
+  ['Codex and the ChatGPT desktop app','Settings, MCP servers, Add server, Streamable HTTP, then paste this address. In a terminal: codex mcp add timeline-studio --url, then the address.',null,'Copy address'],
   ['ChatGPT','On the web: Plugins, +, Add custom MCP server, then paste this address.',null,'Copy address'],
   ['Grok','grok.com/connectors, New Connector, Custom, then paste this address.',null,'Copy address'],
 ];
