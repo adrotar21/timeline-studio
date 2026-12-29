@@ -142,7 +142,7 @@ function onSynced(first){
     if(L.conn.recovered)App.toast('Changes you made here while offline have been added','info',5000);
     L.poll=setInterval(()=>{if(document.visibilityState==='visible')pushNow('me')},1500);setInterval(status,30000);
     if(L.own&&ls.get('tls3_live_fresh','')===L.room)linkDialog('new');
-    if(window.TLSLiveAI)TLSLiveAI.start(L,{el,btn,dialog,closeDialog,myId,pushNow,editLink,copyText,ago,niceVal,dayToX,metrics,ro,ls,personFor});
+    if(window.TLSLiveAI&&LiveLoader.aiOn())TLSLiveAI.start(L,{el,btn,dialog,closeDialog,myId,pushNow,editLink,copyText,ago,niceVal,dayToX,metrics,ro,ls,personFor});
   }else pullSoon();
   here(true);showPeople();
 }
@@ -463,7 +463,7 @@ function buildBar(){
   const pl=btn('lv-pill hidden','',e=>{e.stopPropagation();if(L.look)return;linkDialog()});pl.id='lv-pill';pl.append(el('i'),el('span'));pl.dataset.tooltip='Live: everyone with the link sees this same version, and changes show up as they happen.<br>Click for links and people';
   $('project-name-display').before(pl);
   const ai=$('btn-ai'),sg=$('share-group');   // the bar has its own Share here; the AI button moves in beside it
-  const you=el('div','lv-you');you.append(chip);t.append(who,you);if(ai){ai.classList.toggle('hidden',L.view);t.append(ai)}t.append(s);
+  const you=el('div','lv-you');you.append(chip);t.append(who,you);if(ai){ai.classList.toggle('hidden',L.view||!LiveLoader.aiOn());t.append(ai)}t.append(s);
   if(sg)sg.classList.add('hidden');
   const r=document.querySelector('.toolbar-right');r.insertBefore(t,r.firstChild);
   const v=$('view-dropdown');
@@ -887,7 +887,7 @@ function restore(m,at){
 }
 
 /* A page opened before an update loads these files later. If its own part is older, it has to be reloaded first. */
-const BUILD='2026-12-28d';
+const BUILD='2026-12-29a';
 const fresh=f=>(...a)=>{
   if(typeof LiveLoader==='undefined'||LiveLoader.BUILD===BUILD)return f(...a);
   if(f===open){try{if(!sessionStorage.getItem('tls3_reloaded')){sessionStorage.setItem('tls3_reloaded','1');location.reload();return}}catch(e){}}

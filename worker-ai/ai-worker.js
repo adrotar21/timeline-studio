@@ -49,7 +49,8 @@ async function visit(env, link, add) {
   if (add && a.kind === 'view') throw new Told('This is a view-only link, so changes can\'t be suggested with it. Ask the person for the edit link.');
   const c = await LiveCrypto.open(a.room, a.key, a.kind === 'view');
   let r;
-  try { r = await fetch((env.RELAY || 'https://timeline-studio-live.adamjdrotar.workers.dev') + '/v1/room/' + a.room, { headers: { Upgrade: 'websocket', Origin: env.APP_ORIGIN, 'Sec-WebSocket-Protocol': 'tls-live.v1, a.' + c.auth } }); } catch (e) { throw new Told(DOWN); }
+  // In the release, env.LIVE is the relay's own door for the connector. The trial comes in through the public one.
+  try { r = await (env.LIVE ? env.LIVE.fetch.bind(env.LIVE) : fetch)((env.LIVE ? 'https://live' : env.RELAY || 'https://timeline-studio-live.adamjdrotar.workers.dev') + '/v1/room/' + a.room, { headers: { Upgrade: 'websocket', Origin: env.APP_ORIGIN, 'Sec-WebSocket-Protocol': 'tls-live.v1, a.' + c.auth } }); } catch (e) { throw new Told(DOWN); }
   const ws = r.webSocket;
   if (!ws) throw new Told(r.status === 429 ? why(4029) : DOWN);
   let sent = false;
@@ -86,12 +87,25 @@ async function visit(env, link, add) {
    from here count as one address there, 120 a minute. */
 let minute = 0, seen = new Map();
 function often(key, most) { const m = Math.floor(Date.now() / 60000); if (m !== minute) { minute = m; seen = new Map(); } const n = (seen.get(key) || 0) + 1; seen.set(key, n); return n > most; }
-const work = async (env, what, a) => {
+export async function run(env, what, a) {
   try {
-    if (often(env.IP, 240)) throw new Told('Too many requests from this AI tool at the moment. Wait a minute, then try again.');
     if (often(readLink(a.link).room, 30)) throw new Told('Too many requests for this timeline. Wait a minute, then try again.');
     return await WORK[what](env, a);
-  } catch (e) { return say(e instanceof Told ? e.message : 'The timeline could not be opened because of an unexpected fault in the connector. Nothing was suggested or changed. Try once more. If it goes on, the person can use copy and paste instead: in Timeline Studio, AI > Connect an AI > No connector.', true); }
+  } catch (e) { return sorry(e); }
+}
+const work = async (env, what, a) => {
+  try {
+    if (env.PAUSED === '1') throw new Told('The Timeline Studio connector is switched off for now. The timeline itself is safe, and the person can keep working in it. To get suggestions without the connector, they can use copy and paste: in Timeline Studio, AI > Connect an AI > No connector.');
+    if (often(env.IP, 240)) throw new Told('Too many requests from this AI tool at the moment. Wait a minute, then try again.');
+    // In the release each timeline has a reader of its own: more computing time, and one exact count of its calls
+    if (env.READER) return await env.READER.get(env.READER.idFromName(readLink(a.link).room)).run(what, a);
+    return await run(env, what, a);
+  } catch (e) { return sorry(e); }
+};
+const LIMIT = 'The connector is paused: today\'s free limit is used up. It comes back at midnight UTC. The timeline itself is safe. Until then the person can use copy and paste: in Timeline Studio, AI > Connect an AI > No connector.';
+const sorry = (e) => {
+  const day = /free tier|free plan|daily limit|exceeded allowed/i.test(String((e && e.message) || e));
+  return say(e instanceof Told ? e.message : day ? LIMIT : 'The timeline could not be opened because of an unexpected fault in the connector. Nothing was suggested or changed. Try once more. If it goes on, the person can use copy and paste instead: in Timeline Studio, AI > Connect an AI > No connector.', true);
 };
 
 const unseal = async (c, v) => { try { return JSON.parse(new TextDecoder().decode(await c.unsealHist(v))); } catch (e) { return null; } };
@@ -177,18 +191,25 @@ $('t').onclick=run(async()=>(await rpc('tools/list',{})).tools.map(t=>t.name+': 
 const SAMPLE = '/#p=dZVdj6M2FIb_inV6sVvJSNjkC9-FzEy3UretmtFKVTUXZ-AkWDEQ2SbRzij_vYKEfEByhbCM_Zz3fc_hE36AijiUoGCB77pkCyzIInuiomJfC8woqLe_AocKFLxajQY4eAcK9kQbBxwQFMhQTgIhAzECDu_HhWkQjoKwWUALaoXGEYcPUELOOCxB_fcJGhTkezhe_w1ttkdLwCEFBb_IxfhlugAOOSgRhQd-3O-6_ctq5a_3i2T6MpkP9u_wtP8HGp2h11XZfTFJRov46os3Dr9fuERTKCjw6DanI75XdekZlhnLq9rpcg0c3LkIZ0GFHNxAELooIoJwBhyyGpScdIU-zybzBDhsQU3Do9J_W_0T2TLHvDm4BgVVGXiL6Qa6wnJ5Aiy0Ieerkk6USeCw2BpiaWulYxkZvSNL2QBXcMiu2MS4k2YRRrFM4A5M2Vz5SiWrS-0dW9mqYD4n5urt1miyj3mjoaAJlWnOUjT63XbW3BLKi6BHxNmtoDIIxydBRdwJKuLnpEnO08XNTqyXJXAwa1Ct3U1139GmtWMJGXNmdXfM_w0_iKFZV1b7vGC-Lq8C4B4GYNIPgIxPvKNxP7lbUHI8pHqkqJNDyrkh65mp1jodsIm-lqKvpZBdOMccsqLp8spuulDMRCLbfmlnQVWwvza4quyFJ3qQyK5V2coSfdAATF7HUAYi7m58SWbjMAQOunldGVzfuOruuXpu_Dse_qnXuWeZ1TtiGXpkaWUMpdfJa-dFz8lj444eJu-uWufp0qj1bKhE9k-tPx66ubvj5lPDaPCdzFXWzoR9P-W4TygnJ8IoOlHNZZRM5ZDqTPHIw9cGlnlyfsBxY190nHC3U6S1z3m0t00ZDe3rR2nYr9fQbxy-tce1_6_caucLdOwJfwKH-VUbttIk_QU3B-VtTc2tbTxoz_4ltF96Rxz9F5cjLgvnI9447DTt3bm63V6cpPuDMGv-lKkl9JQdjTNLj54cqM9m2KnPA2_6oX3usFlNWxNKXegPyuBwaG5Iq62mbO5BiWk8G4dxHM9iIQ7_Aw';
 const page = (body, type) => new Response(body, { headers: { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" } });
 
+/* The /mcp address itself, the same for the trial and the release */
+export async function mcp(request, env) {
+  // AI tools call from their own servers or apps and send no Origin. Of all websites, only this one may call.
+  const url = new URL(request.url), from = request.headers.get('Origin');
+  if (from && from !== url.origin) return new Response(null, { status: 403 });
+  const ip = request.headers.get('CF-Connecting-IP') || '';
+  if (often('all ' + ip, 600)) return new Response('Too many requests. Wait a minute.', { status: 429, headers: { 'Retry-After': '60' } });
+  return createMcpHandler(() => server({ ...env, IP: 'ip ' + ip, APP_ORIGIN: env.APP_ORIGIN || url.origin }), { maxRequestBodySize: 200_000, responseMode: 'json' }).fetch(request);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url), at = url.pathname;
+    // Should this file ever reach the public app by mistake, it does nothing there
+    if (!/(^|\.)(timeline-studio-c9l\.pages\.dev|localhost)$|^127\./.test(url.hostname) || url.hostname === 'timeline-studio-c9l.pages.dev') return env.ASSETS.fetch(request);
     if (at === '/connector') return page(PAGE, 'text/html');
     if (at === '/connector-check.js') return page(CHECK, 'text/javascript');
     if (at === '/sample') return new Response(null, { status: 302, headers: { Location: SAMPLE, 'Cache-Control': 'no-store' } });
     if (at !== '/mcp') return env.ASSETS ? env.ASSETS.fetch(request) : new Response(null, { status: 404 });   // the trial copy of the app
-    // AI tools call from their own servers or apps and send no Origin. Of all websites, only this one may call.
-    const from = request.headers.get('Origin');
-    if (from && from !== url.origin) return new Response(null, { status: 403 });
-    const ip = request.headers.get('CF-Connecting-IP') || '';
-    if (often('all ' + ip, 600)) return new Response('Too many requests. Wait a minute.', { status: 429, headers: { 'Retry-After': '60' } });
-    return createMcpHandler(() => server({ IP: 'ip ' + ip, APP_ORIGIN: url.origin, ...(env.RELAY ? { RELAY: env.RELAY, APP_ORIGIN: env.APP_ORIGIN } : {}) }), { maxRequestBodySize: 200_000, responseMode: 'json' }).fetch(request);
+    return mcp(request, { ...env, ...(env.RELAY ? {} : { APP_ORIGIN: url.origin }) });
   },
 };

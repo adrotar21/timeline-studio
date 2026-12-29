@@ -132,7 +132,7 @@ html.lv-present #lv-cursors,html.lv-present .lv-ob,html.lv-present .lv-sel{displ
 @media (max-width:900px){html.lv-on .toolbar-btn>span{display:none}html.lv-on .toolbar-left>.toolbar-separator,html.lv-on .toolbar-right>.toolbar-separator{display:none}}
 @media print{.lv-top,#lv-cursors,.lv-ob,.lv-sel,.lv-bar,.lv-pop{display:none!important}}
 
-/* Suggestions from an AI (trial) */
+/* Suggestions from an AI */
 html{--ai:#7c3aed}
 .lv-top .tg-ai{margin:0}
 .tg-n{min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#fff;color:#6d28d9;font:700 10.5px/16px var(--font);text-align:center;box-sizing:border-box}

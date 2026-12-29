@@ -7484,7 +7484,7 @@ const App={
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">9. Swimlanes</strong><p>Click <strong>+ Lane</strong> to add. <strong>Double-click</strong> a lane label to edit its name, color, and sub-swimlanes. <strong>Collapse</strong> lanes with the ▼ button. Minimized lanes show ▶ to expand and 👁 to hide. Drag the resize handle between lane labels and the timeline grid to adjust label column width.</p></div>
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">10. Selection & Navigation</strong><p><strong>Ctrl+click</strong> for multi-select. <strong>Alt+drag</strong> or use <strong>Lasso Mode</strong> (toolbar) for area selection. <strong>Ctrl+A</strong> selects all items. <strong>Advanced Search</strong> with regex for complex queries.</p><p><strong>Pan Mode</strong> (Tools → ✋ Pan Mode) lets you click and drag to scroll the timeline in any direction — like the hand tool in Figma or Photoshop. You can also <strong>middle-mouse drag</strong> to pan at any time without toggling. Pan and Lasso modes are mutually exclusive. Press <strong>Escape</strong> to exit Pan Mode. Bind a key to <em>Toggle Pan Mode</em> in Settings → Shortcuts for quick access.</p></div>
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">11. Export & Share</strong><p>Use 📷 for screenshots (full or viewport). Export as SVG, PNG, CSV, or JSON from <strong>Settings → Export</strong>. <strong>Fit to Content</strong> auto-zooms to show everything. Enable the <strong>Watermark</strong> in Settings to add a "Last Updated" date stamp to your timeline — it appears on-screen and is included in all exports and screenshots. You can choose the position and optionally include the project owner.</p></div>
-    ${LiveLoader.available()?`<div style="margin-bottom:16px"><strong style="color:var(--acc)">12. Edit Together</strong><p><strong>Share → Edit together</strong> (also in the File menu) makes a live version that your team can open and edit at the same time. You get one link for people who can edit and one for people who can only look. Live timelines have a teal bar at the top and their own list in the File menu. The green dot on <strong>Share</strong> means that you are connected, and the number beside it is how many people are editing. The circle with your initials is you: click it to set your name. Unlike everything else in the app, a live timeline is stored on a server, encrypted so that only people with a link can read it. Your own timelines stay in your browser.</p></div><div style="margin-bottom:16px"><strong style="color:var(--acc)">13. Work with an AI</strong><p><strong>✨ AI</strong> in the top bar connects Claude, Codex, ChatGPT or Grok to a live timeline. Ask it to update the timeline from messages or a document. It can only suggest: the button then says how many suggestions wait, and you accept or skip each one. An AI you give the link to can read the whole timeline, and so can the company that runs it.</p></div>`:''}
+    ${LiveLoader.available()?`<div style="margin-bottom:16px"><strong style="color:var(--acc)">12. Edit Together</strong><p><strong>Share → Edit together</strong> (also in the File menu) makes a live version that your team can open and edit at the same time. You get one link for people who can edit and one for people who can only look. Live timelines have a teal bar at the top and their own list in the File menu. The green dot on <strong>Share</strong> means that you are connected, and the number beside it is how many people are editing. The circle with your initials is you: click it to set your name. Unlike everything else in the app, a live timeline is stored on a server, encrypted so that only people with a link can read it. Your own timelines stay in your browser.</p></div>`:''}${LiveLoader.aiOn()?`<div style="margin-bottom:16px"><strong style="color:var(--acc)">13. Work with an AI</strong><p><strong>✨ AI</strong> in the top bar connects Claude, Codex, ChatGPT or Grok to a live timeline. Ask it to update the timeline from messages or a document. It can only suggest: the button then says how many suggestions wait, and you accept or skip each one. An AI you give the link to can read the whole timeline, and so can the company that runs it. The Timeline Studio connector reads it while it answers and keeps nothing. To stop an AI from opening the timeline again, choose <strong>Share → Replace links</strong>.</p></div>`:''}
     <h3 style="color:var(--tx1);margin:16px 0 12px;font-size:14px">⌨ Keyboard Shortcuts</h3>
     ${this._buildHelpShortcutTable()}
     <div style="font-size:10px;color:var(--tx3);margin-top:6px">Shortcuts marked with <span style="color:var(--acc);font-weight:700">*</span> have been customized from defaults. Manage shortcuts in <strong>Settings → Shortcuts</strong> (<kbd style="background:var(--bg2);padding:1px 4px;border-radius:3px;font-size:9px;font-family:var(--mono)">Ctrl+Shift+K</kbd>).</div>
@@ -8032,8 +8032,15 @@ document.addEventListener('DOMContentLoaded',()=>App.init());
 const LiveLoader={
   /* The same in every file of FILES (tests/live/test_live_build.js checks). Change it whenever one of them changes: a page
      that was open during an update then asks for a reload instead of mixing old and new parts. */
-  BUILD:'2026-12-28d',
+  BUILD:'2026-12-29a',
   HOSTS_LIVE:['app.timelinestudio.io'],
+  /* Work with an AI. Empty AI_HOSTS and push to take it out of the public app; live editing stays.
+     (To stop only the connector, at once: variable PAUSED = 1 on the Worker timeline-studio-ai.) */
+  AI_HOSTS:['app.timelinestudio.io'],
+  AI_ADDRESS:'https://ai.timelinestudio.io/mcp',
+  aiOn(loc){loc=loc||location;return this.available(loc)&&!(String(loc.hostname).toLowerCase()==='app.timelinestudio.io'&&!this.AI_HOSTS.length)},
+  /* A preview copy brings its own connector along */
+  aiAddress(loc){loc=loc||location;return loc.protocol==='http:'?'http://'+loc.hostname+':'+(+loc.port+900)+'/mcp':/\.pages\.dev$/.test(loc.hostname)?loc.origin+'/mcp':this.AI_ADDRESS},
   FILES:['live/yjs.min.js','live/live-core.js','live/live-ui.js','ai/ai-core.js','live/live-ai.js'],
   _p:null,
   available(loc){
@@ -8051,7 +8058,7 @@ const LiveLoader={
     /* The same two, and the AI, in the top bar */
     const $=id=>document.getElementById(id),dd=$('share-dropdown');
     if(dd){
-      for(const e of[$('btn-ai'),$('share-group'),document.querySelector('.tg-sep')])e.classList.remove('hidden');
+      for(const e of[this.aiOn()&&$('btn-ai'),$('share-group'),document.querySelector('.tg-sep')])if(e)e.classList.remove('hidden');
       document.documentElement.classList.add('tg-on');
       $('btn-ai').onclick=()=>{App.closeAllDD();this.ai()};
       $('btn-share-menu').onclick=()=>{const open=dd.classList.contains('hidden');App.closeAllDD();if(open){dd.classList.remove('hidden');App.posDD(dd)}};

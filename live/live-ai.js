@@ -1,4 +1,4 @@
-/* Timeline Studio — live timelines, part 3: suggestions from an AI (TRIAL, not released).
+/* Timeline Studio — live timelines, part 3: suggestions from an AI.
  *
  * An AI never changes the timeline. It leaves a suggestion, and a person accepts or skips each change here.
  * Accepting is an ordinary edit by that person: one undo step, listed in "Changes" as theirs, "suggested by …".
@@ -12,8 +12,7 @@
 (function(){
 'use strict';
 const A=window.TLSAI,C=window.TLSLiveCore,te=new TextEncoder(),td=new TextDecoder();
-/* TRIAL: the connector sits beside this copy of the app. The public app has none. */
-const CONNECTOR=(location.protocol==='http:'?'http://'+location.hostname+':'+(+location.port+900):location.origin)+'/mcp';
+const CONNECTOR=LiveLoader.aiAddress();
 let L,H,map,sets=[],open=false,hover='';
 let over=false;   // the timeline is no longer live, or this link no longer opens it
 const waiting=()=>over?0:sets.reduce((n,s)=>n+s.ch.filter((c,i)=>c&&!s.done[i]).length,0);
@@ -403,5 +402,5 @@ function take(t){
 }
 async function leave(rec){const v=await L.crypt.sealHist(te.encode(JSON.stringify(A.clean(rec))));L.model.doc.transact(()=>map.set('s'+Date.now().toString(36).padStart(9,'0')+C.LiveCrypto.token(4),v),'stamp')}
 
-window.TLSLiveAI={BUILD:'2026-12-28d',start,_t:{prompt,take,leave,accept,run,decide,check,effects,effectSay,rows,together,sets:()=>sets,open:v=>{open=v;panel()}}};
+window.TLSLiveAI={BUILD:'2026-12-29a',start,_t:{prompt,take,leave,accept,run,decide,check,effects,effectSay,rows,together,sets:()=>sets,open:v=>{open=v;panel()}}};
 })();

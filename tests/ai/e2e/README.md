@@ -2,6 +2,7 @@
 
 - `button.mjs`: the AI button always opens the list: tab hidden, connection lost, double click, other views
 - `header.mjs`: the top bar and the strip at the bottom: alone, on a copy without live editing, live, view only, offline
+- `release.mjs`: the release set-up: the relay's private door, the connector as a Worker of its own, limits, off switches (first: `node worker-ai/build.mjs release dist/ai-release.mjs`)
 - `person.mjs`: what a person sees when something fails while going through suggestions
 - `errors.mjs`: what an AI is told, for every way a call can fail
 - `mix.mjs`: a page left open during an update
