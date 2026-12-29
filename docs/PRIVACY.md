@@ -49,6 +49,10 @@ This isn't about trust — unless you choose Edit together, the architecture mak
 
 ---
 
+## License keys
+
+If you buy a license, our license service stores your email address, the key, and the status and dates of your subscription. Stripe (through its company Link) sells the subscription and takes the payment; we never receive card details. Resend delivers the email with your key. When you enter a key, the app sends the key, and nothing else, to `license.timelinestudio.io` when you enter it and then about every three days. Without a key, nothing is sent there. Source: `worker-license/`.
+
 ## Editing together (live timelines)
 
 Everything above is about working on your own, which is how the app always starts. **File > Edit together** is different, and only happens if you choose it. It is offered on **app.timelinestudio.io** only. The GitHub Pages copy and downloaded copies don't show it, don't load its files and can't open a live link:

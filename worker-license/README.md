@@ -55,9 +55,9 @@ routes = [{ pattern = "license.timelinestudio.io", custom_domain = true }]
 MODE = "live"                             # test
 BASE = "https://license.timelinestudio.io"
 SITE = "https://timelinestudio.io"
-APP_ORIGIN = "https://app.timelinestudio.io"
+APP_ORIGIN = "https://app.timelinestudio.io"   # the test copy points to a preview copy of the app
 SUPPORT = "timelinestudiosupport@gmail.com"
-# MAIL_FROM = "Timeline Studio <licenses@timelinestudio.io>"   once Resend is set up
+MAIL_FROM = "Timeline Studio <licenses@timelinestudio.io>"
 # MANAGED = "off"    sell without Managed Payments
 # SALES = "off"      stop new checkouts; existing keys keep working
 [observability]
