@@ -17,6 +17,7 @@ node e_abuse.mjs     # calls that skip the app: floods, oversize, bulk creation,
 node e_hostile.mjs   # attacks inside timelines, live and in copy links
 node e_solo.mjs      # old version against new, on five kinds of timeline
 node e_file.mjs      # a downloaded copy opened from disk
+node e_github.mjs    # the GitHub Pages copy and the public app at their real addresses: plans, payments, live editing (needs openssl)
 ```
 Each takes under two minutes and can run beside the others (own ports); run e_solo.mjs by itself,
 because it compares timing-sensitive drawing. Add a word to run only the
