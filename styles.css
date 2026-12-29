@@ -62,8 +62,10 @@ body.theme-midnight .app-brand img{filter:hue-rotate(11deg) brightness(1.25)}
 .save-dropdown.dd-wide{min-width:210px}
 /* On a narrow window the top bar gives up its spare room first, then the words of the view switch, and only then other words */
 @media (max-width:1100px){#toolbar{gap:8px}.toolbar-center{position:static;transform:none;flex:none}}
-@media (max-width:900px){.view-btn{padding:4px 9px}.view-btn svg{display:block}.view-btn span{display:none}.toolbar-separator{margin:0 2px}}
+@media (max-width:900px){.view-toggle .view-btn{padding:4px 9px}.view-toggle .view-btn svg{display:block}.view-toggle .view-btn span{display:none}.toolbar-separator{margin:0 2px}}
 @media (max-width:760px){.toolbar-btn>span{display:none}.toolbar-left>.toolbar-separator,.toolbar-right>.toolbar-separator{display:none}}
+/* Phones and small tablets: two rows, so that nothing overlaps */
+@media (max-width:820px){#toolbar{height:auto;flex-wrap:wrap;gap:4px 8px;padding:6px 8px}.toolbar-left{flex:1 1 0;min-width:0}.project-name-display{min-width:0}.toolbar-right{flex:1 0 100%;justify-content:flex-end}.view-toggle .view-btn{padding:4px 7px}#toolbar .save-btn-group{position:static}#toolbar .save-dropdown{left:8px!important;right:auto!important;max-width:calc(100vw - 16px)}}
 /* AI and Share in the top bar. Only where live timelines exist (html.tg-on) */
 .tg-ai,.tg-share{display:flex;align-items:center;gap:5px;height:26px;padding:0 10px;border-radius:6px;font:600 11.5px/1 var(--font);white-space:nowrap;cursor:pointer;flex:none}
 .tg-ai{margin-right:3px;border:1px solid #8b5cf6;background:rgba(124,58,237,.13);color:var(--tx1)}

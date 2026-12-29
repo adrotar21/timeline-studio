@@ -54,5 +54,5 @@ await run('down',8210,{
  'the public app offers it':async X=>{
   const{p,out,inn}=await at(X,'https://app.timelinestudio.io/');X.assert(!inn.some(x=>x.startsWith('live/')),'nothing loaded at first');await p.click('#btn-file-menu');const m=await ev(p,()=>document.getElementById('file-dropdown').innerText);X.assert(/Edit together/.test(m)&&/Send a copy/.test(m)&&/Old live one/.test(m),m);
   await p.click('#btn-help');X.assert(/edit together/i.test(await ev(p,()=>document.getElementById('help-body').innerText)),'in the help');await p.click('#help-modal .modal-close');
-  await p.click('#btn-file-menu');await p.click('#btn-share-live');await p.waitForSelector('#lv-modal');X.assert(inn.filter(x=>x.startsWith('live/')).length===4&&!out.some(x=>/studio-live/.test(x)),'loads its files, sends nothing before "Make it live"')},
+  await p.click('#btn-file-menu');await p.click('#btn-share-live');await p.waitForSelector('#lv-modal');const got=inn.filter(x=>/^(live|ai)\//.test(x)).map(x=>x.split('?')[0]).sort().join();X.assert(got==='ai/ai-core.js,live/live-ai.js,live/live-core.js,live/live-ui.js,live/live.css,live/yjs.min.js'&&!out.some(x=>/studio-live/.test(x)),'loads its files, sends nothing before "Make it live": '+got)},
 },{patch});
