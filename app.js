@@ -8026,7 +8026,7 @@ document.addEventListener('DOMContentLoaded',()=>App.init());
 const LiveLoader={
   /* The same in every file of FILES (tests/live/test_live_build.js checks). Change it whenever one of them changes: a page
      that was open during an update then asks for a reload instead of mixing old and new parts. */
-  BUILD:'2026-12-28b',
+  BUILD:'2026-12-28c',
   HOSTS_LIVE:['app.timelinestudio.io'],
   FILES:['live/yjs.min.js','live/live-core.js','live/live-ui.js','ai/ai-core.js','live/live-ai.js'],
   _p:null,

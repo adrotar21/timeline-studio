@@ -1,0 +1,2 @@
+import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
+export async function mcp(){const c=new Client({name:'trial-client',version:'1.0.0'});await c.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:9200/mcp')));return{call:async(name,a)=>{const r=await c.callTool({name,arguments:a});return{err:!!r.isError,text:r.content.map(x=>x.text).join('\n')}},close:()=>c.close()}}

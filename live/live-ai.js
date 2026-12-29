@@ -252,12 +252,13 @@ let opened=0;
 function toggle(){
   if(over){App.toast('This timeline isn\'t live here any more, so an AI can\'t suggest changes to it.','info',5000);return}
   const there=!!document.getElementById('lv-ai');if(there&&Date.now()-opened<500)return;open=!there;if(open)opened=Date.now();panel()}
+let sig={};  // what each open change looked like when it was drawn, to see when that is no longer right
 let fx={};   // what each open change would also do, for the marks on the timeline
 function panel(){
   let p=document.getElementById('lv-ai');pill();
   document.documentElement.classList.toggle('lv-ai-on',open);
   if(!open){if(p)p.remove();draw();return}
-  const top=p?p.scrollTop:0,was=p;fx={};
+  const top=p?p.scrollTop:0,was=p;fx={};sig={};
   const{el,btn}=H;p=el('aside','lv-ai');p.id='lv-ai';p.setAttribute('aria-label','Suggestions from an AI');
   const h=el('div','lv-ai-h');h.append(el('b','','Suggestions'),btn('modal-close','×',()=>{open=false;panel()}));p.append(h);
   const cur=sets.filter(s=>s.ch.some((c,i)=>c&&!s.done[i])),old=sets.filter(s=>!cur.includes(s));
@@ -300,7 +301,8 @@ function card(s){
         if(l)r.append(el('span','',l));if(a!==undefined)r.append(val('s',a),' → ');r.append(val('strong',v));if(url)r.append(el('code','',url));x.append(r)}
       const y=el('div','lv-ai-why',c.why);if(c.src)y.append(el('small','',c.src));x.append(y);
       if(w)x.append(el('div','lv-ai-w',w.m));
-      if(!w||!w.stop){const e=fx[s.k+':'+i]=effects([c]);lines(x,effectSay({...e,auto:c.k==='set'&&c.set.v==='scheduled'}))}
+      sig[s.k+':'+i]=JSON.stringify([w]);
+      if(!w||!w.stop){const e=fx[s.k+':'+i]=effects([c]);sig[s.k+':'+i]=JSON.stringify([w,e]);lines(x,effectSay({...e,auto:c.k==='set'&&c.set.v==='scheduled'}))}
       const q=el('div','lv-ai-b'),ok=btn('btn '+(c.a==='del'?'btn-danger':'btn-secondary'),c.a==='del'?'Remove it':'Accept',e=>{e.stopPropagation();accept(s,[i])});ok.disabled=!!(w&&w.stop);
       q.append(ok,btn('lv-text','Skip',e=>{e.stopPropagation();decide(s,[i],false)}));x.append(q);
       x.onmouseenter=()=>{hover=s.k+':'+i;draw()};x.onmouseleave=()=>{hover='';draw()};
@@ -312,10 +314,11 @@ function card(s){
 }
 
 /* ── On the timeline: where things would go ──────────────────────────── */
-let seen='',wt;
+let wt;
 /* Someone may change the timeline while the list is open: keep the warnings and the effects right */
 function recheck(){
-  clearTimeout(wt);wt=setTimeout(()=>{if(!open)return;const w=sets.map(s=>s.ch.map((c,i)=>c&&!s.done[i]?JSON.stringify([check(c,s),effects([c])]):'').join()).join();if(w!==seen){seen=w;panel()}},250);
+  clearTimeout(wt);wt=setTimeout(()=>{if(!open)return;
+    for(const s of sets)for(let i=0;i<s.ch.length;i++){const c=s.ch[i];if(!c||s.done[i])continue;const w=check(c,s),now=JSON.stringify(w&&w.stop?[w]:[w,effects([c])]);if(sig[s.k+':'+i]!==undefined&&now!==sig[s.k+':'+i]){panel();return}}},250);
 }
 function draw(){try{marks()}catch(e){console.error('Suggestions could not be marked on the timeline',e)}}   // it runs inside the app's own drawing, which must go on
 function marks(){
@@ -400,5 +403,5 @@ function take(t){
 }
 async function leave(rec){const v=await L.crypt.sealHist(te.encode(JSON.stringify(A.clean(rec))));L.model.doc.transact(()=>map.set('s'+Date.now().toString(36).padStart(9,'0')+C.LiveCrypto.token(4),v),'stamp')}
 
-window.TLSLiveAI={BUILD:'2026-12-28b',start,_t:{prompt,take,leave,accept,run,decide,check,effects,effectSay,rows,together,sets:()=>sets,open:v=>{open=v;panel()}}};
+window.TLSLiveAI={BUILD:'2026-12-28c',start,_t:{prompt,take,leave,accept,run,decide,check,effects,effectSay,rows,together,sets:()=>sets,open:v=>{open=v;panel()}}};
 })();
