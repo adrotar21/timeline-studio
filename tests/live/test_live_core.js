@@ -34,7 +34,8 @@ const lb=app.slice(app.indexOf('const LiveLoader={'),app.indexOf('/* ── Anon
 const LL=vm.runInNewContext(lb+';LiveLoader',{location:undefined});
 const loc=(h,p='https:')=>({hostname:h,protocol:p});
 assertT('offered on the public app',LL.available(loc('app.timelinestudio.io')));assertF('not on the public app without https',LL.available(loc('app.timelinestudio.io','http:')));
-for(const h of['adrotar21.github.io','timelinestudio.io','app.timelinestudio.io.evil.com','xapp.timelinestudio.io','timeline-studio-c9l.pages.dev','x.pages.dev','timeline-studio-c9l.pages.dev.evil.com'])assertF('not offered on '+h,LL.available(loc(h)));
+assertT('offered on the GitHub Pages copy',LL.available(loc('adrotar21.github.io')));
+for(const h of['adrotar21.github.io.evil.com','x.github.io','timelinestudio.io','app.timelinestudio.io.evil.com','xapp.timelinestudio.io','timeline-studio-c9l.pages.dev','x.pages.dev','timeline-studio-c9l.pages.dev.evil.com'])assertF('not offered on '+h,LL.available(loc(h)));
 assertT('offered on a preview copy',LL.available(loc('feature-live-coedit.timeline-studio-c9l.pages.dev')));
 assertF('not offered from a downloaded file',LL.available(loc('','file:')));
 
@@ -110,6 +111,7 @@ section('Relay rules');
 {const src=worker.replace("import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';",'class DurableObject{} class WorkerEntrypoint{}').replace(/export default \{/,'const handler={').replace(/export (const|class|async function|function)/g,'$1');
 const W=vm.runInNewContext(src+';({LIMITS,originAllowed,powOk})',{crypto:globalThis.crypto,TextEncoder,TextDecoder,URL,Response:class{},btoa,Uint8Array,Map,Set});
 assertT('preview copy allowed',W.originAllowed('https://feature-live-coedit.timeline-studio-c9l.pages.dev',{}));for(const o of['https://evil.example','http://feature.timeline-studio-c9l.pages.dev','https://a.b.timeline-studio-c9l.pages.dev','https://x.timeline-studio-c9l.pages.dev.evil.com','null','','http://localhost:8000'])assertF('refused: '+(o||'(none)'),W.originAllowed(o,{}));
+{const g='https://adrotar21.github.io';assertT('GitHub Pages copy only while its own switch is on',W.originAllowed(g,{GITHUB_COPY:'1'})&&!W.originAllowed(g,{})&&!W.originAllowed(g,undefined)&&!W.originAllowed(g,{GITHUB_COPY:'0'})&&!W.originAllowed(g,{ALLOW_LOCAL:'1'})&&!W.originAllowed('http://adrotar21.github.io',{GITHUB_COPY:'1'})&&!W.originAllowed('https://x.adrotar21.github.io',{GITHUB_COPY:'1'})&&W.originAllowed('https://app.timelinestudio.io',{}))}
 const n=await C.proofOfWork('room','auth',10);assertT('browser maths accepted',await W.powOk('room','auth',n,10));assertF('for another room refused',await W.powOk('room2','auth',n,18));assertF('made up refused',await W.powOk('room','auth','1',10));
 assertIncludes('relay asks as much work as the browser does',ui+read('live/live-core.js'),'bits||'+W.LIMITS.POW_BITS);assertT('small rooms',W.LIMITS.MAX_FIRST<=300000&&W.LIMITS.MAX_LOG_BYTES+W.LIMITS.MAX_HIST_BYTES<=3e6);assertT('unused rooms go',W.LIMITS.KEEP_DAYS===365&&W.LIMITS.KEEP_DAYS_NEW===90&&W.LIMITS.UNOPENED_HOURS===24);assertIncludes('the app says a year too',ui,'for a year after anyone last opened it (90 days if nobody');assertT('room for the free plan',W.LIMITS.MAX_ROOMS*1e6<5e9)}
 summary();

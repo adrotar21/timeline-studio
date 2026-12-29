@@ -88,13 +88,15 @@ const PREVIEW_RE = /^https:\/\/[a-z0-9-]{1,63}\.timeline-studio-c9l\.pages\.dev$
 const LOCAL_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/;
 
 /* The addresses that offer live editing: the public app, and Cloudflare preview copies for
-   testing. The GitHub Pages copy is left out on purpose: it promises that nothing is stored on
-   a server. Keep in step with LiveLoader.HOSTS_LIVE in app.js. */
+   testing. Keep in step with LiveLoader.HOSTS_LIVE in app.js. The GitHub Pages copy only counts
+   while this Worker has the variable GITHUB_COPY = 1, so it can be switched on and off by itself. */
 const ALLOWED_ORIGINS = new Set(['https://app.timelinestudio.io']);
+const GITHUB_COPY = 'https://adrotar21.github.io';
 
 export function originAllowed(origin, env) {
   if (!origin) return false;
   if (ALLOWED_ORIGINS.has(origin) || PREVIEW_RE.test(origin)) return true;
+  if (origin === GITHUB_COPY) return !!(env && env.GITHUB_COPY === '1');
   return !!(env && env.ALLOW_LOCAL === '1') && LOCAL_RE.test(origin);
 }
 

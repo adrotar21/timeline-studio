@@ -709,6 +709,8 @@ function share(forAI){
     b.append(o,el('div','lv-h lv-h3','About the live version'));
   }
   const p=el('p');p.append('This makes a live version of ',el('b','',App.proj.name||'this timeline'),' for the team to work from. Everyone with the link sees the same thing and can edit it, together or at different times.');
+  /* People were told that this copy keeps everything in the browser */
+  if(App._isGitHubPages)b.append(el('div','lv-ai-ok','Until now this copy kept everything in your browser. A live timeline is different: it is stored, encrypted, on the Timeline Studio server, outside your company. Check that your company allows that'+(forAI?', and that you may give the timeline to an AI':'')+'.'));
   const u=el('ul');for(const t of['You get one link for people who can edit and another for people who can only look.','The version you have open now stays on this computer as it is, not connected to the live one.','It is encrypted before it leaves this computer. The key is in the links, so the server can\'t read your timeline, but anyone who has a link can.','It stays for a year after anyone last opened it (90 days if nobody comes back after the first day). Earlier versions are kept, and you can save a copy at any time.'])u.append(el('li','',t));
   if(forAI)u.append(el('li','','An AI you give the link to can read the whole timeline, and so can the company that runs it. The Timeline Studio connector reads it while it answers, and keeps nothing.'));else b.append(p);
   b.append(u);
@@ -887,7 +889,7 @@ function restore(m,at){
 }
 
 /* A page opened before an update loads these files later. If its own part is older, it has to be reloaded first. */
-const BUILD='2026-12-29e';
+const BUILD='2026-12-29f';
 const fresh=f=>(...a)=>{
   if(typeof LiveLoader==='undefined'||LiveLoader.BUILD===BUILD)return f(...a);
   if(f===open){try{if(!sessionStorage.getItem('tls3_reloaded')){sessionStorage.setItem('tls3_reloaded','1');location.reload();return}}catch(e){}}

@@ -89,9 +89,10 @@ servers.
 `app.timelinestudio.io`, Cloudflare preview addresses and localhost. For another copy, add its host
 to `LiveLoader.HOSTS_LIVE` in `app.js` **and** to `ALLOWED_ORIGINS` in `worker-live/live-worker.js`.
 
-The GitHub Pages copy (`adrotar21.github.io`) is left out on purpose: people were told that nothing
-is stored on a server there. It shows no trace of live editing, loads nothing from this folder, and
-says so if someone opens a live link in it. `tests/live/e2e/e_down.mjs` checks that.
+The GitHub Pages copy (`adrotar21.github.io`) has a switch of its own, because people were told that
+nothing is stored on a server there: the variable `GITHUB_COPY` = `1` on the Worker
+`timeline-studio-live`. Without it the server refuses that copy. "Edit together" there first says
+that a live timeline is stored on a server. `tests/live/e2e/e_github.mjs` checks it.
 
 To switch live editing off quickly, see "Off switch" in `worker-live/README.md`.
 

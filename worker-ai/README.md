@@ -103,9 +103,9 @@ pause until 00:00 UTC. Nothing is charged and nothing is lost.
 - At once: Worker `timeline-studio-ai` > Settings > Variables: `PAUSED` = `1`. AI tools are told that it is switched off. Editing goes on.
 - Take the button out of the app: empty `AI_HOSTS` in `app.js` and push. Live editing stays.
 
-### The GM copy
+### The GitHub Pages copy
 
-`adrotar21.github.io` is not in `HOSTS_LIVE`: no AI button, no Share button, no live timelines, nothing loaded or sent. It does get the slimmer top bar.
+Take `adrotar21.github.io` out of `AI_HOSTS` in `app.js` and push: no AI button there, live editing stays. Take it out of `HOSTS_LIVE` too and it shows no trace of either.
 
 ## The trial copy
 

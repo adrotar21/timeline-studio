@@ -8001,20 +8001,20 @@ document.addEventListener('DOMContentLoaded',()=>App.init());
    connections, no storage. Downloaded copies (file://) and any address not
    listed here don't show the option at all, so the three core files still work
    on their own.
-   HOSTS_LIVE: the public app only (Cloudflare preview copies and a local test
-   server offer it too). The GitHub Pages copy is left out on purpose: it was
-   cleared for use on the basis that nothing is stored on a server. To add an
-   address, add it here AND to ALLOWED_ORIGINS in worker-live/. */
+   HOSTS_LIVE: the public app and the GitHub Pages copy (Cloudflare preview copies
+   and a local test server offer it too). The server only takes the GitHub Pages
+   copy while its variable GITHUB_COPY is 1. To add an address, add it here AND to
+   ALLOWED_ORIGINS in worker-live/. */
 const LiveLoader={
   /* The same in every file of FILES (tests/live/test_live_build.js checks). Change it whenever one of them changes: a page
      that was open during an update then asks for a reload instead of mixing old and new parts. */
-  BUILD:'2026-12-29e',
-  HOSTS_LIVE:['app.timelinestudio.io'],
-  /* Work with an AI. Empty AI_HOSTS and push to take it out of the public app; live editing stays.
+  BUILD:'2026-12-29f',
+  HOSTS_LIVE:['app.timelinestudio.io','adrotar21.github.io'],
+  /* Work with an AI. Take an address out of AI_HOSTS and push to take it out of that copy; live editing stays.
      (To stop only the connector, at once: variable PAUSED = 1 on the Worker timeline-studio-ai.) */
-  AI_HOSTS:['app.timelinestudio.io'],
+  AI_HOSTS:['app.timelinestudio.io','adrotar21.github.io'],
   AI_ADDRESS:'https://ai.timelinestudio.io/mcp',
-  aiOn(loc){loc=loc||location;return this.available(loc)&&!(String(loc.hostname).toLowerCase()==='app.timelinestudio.io'&&!this.AI_HOSTS.length)},
+  aiOn(loc){loc=loc||location;const h=String(loc.hostname||'').toLowerCase();return this.available(loc)&&(!this.HOSTS_LIVE.includes(h)||this.AI_HOSTS.includes(h))},
   /* A preview copy brings its own connector along */
   aiAddress(loc){loc=loc||location;return loc.protocol==='http:'?'http://'+loc.hostname+':'+(+loc.port+900)+'/mcp':/\.pages\.dev$/.test(loc.hostname)?loc.origin+'/mcp':this.AI_ADDRESS},
   FILES:['live/yjs.min.js','live/live-core.js','live/live-ui.js','ai/ai-core.js','live/live-ai.js'],
