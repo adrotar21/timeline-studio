@@ -1,4 +1,4 @@
-# Browser checks for the AI suggestions (trial)
+# Browser checks for the AI suggestions
 
 - `button.mjs`: the AI button always opens the list: tab hidden, connection lost, double click, other views
 - `header.mjs`: the top bar and the strip at the bottom: alone, on a copy without live editing, live, view only, offline

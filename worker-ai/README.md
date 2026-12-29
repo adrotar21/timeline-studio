@@ -1,17 +1,10 @@
-# AI connector (trial)
+# AI connector
 
 A small remote MCP server that lets an AI tool read a live timeline and leave suggestions on it. A person accepts or
-skips each one in the app. It is a trial, not part of a release: the public app does not load or mention it.
+skips each one in the app.
 
-It runs only in the Cloudflare preview of the branch `feature/ai-connector`:
-
-- Trial copy of the app: `https://feature-ai-connector.timeline-studio-c9l.pages.dev/`
-- Connector, for AI tools: the same address with `/mcp`
-- A made-up plan to try it with: the same address with `/sample`
-- A page that checks the connector without an AI tool: the same address with `/connector`
-
-`_worker.js` and `_routes.json` in the main folder make the preview run it. **Don't merge them into master**: the
-public app would then offer the connector too.
+- Address for AI tools: `https://ai.timelinestudio.io/mcp`
+- Worker: `timeline-studio-ai` (`release.js`, which uses the tools in `ai-worker.js`)
 
 ## What it can see and do
 
@@ -25,10 +18,10 @@ public app would then offer the connector too.
 
 30 calls a minute per timeline, 240 a minute per calling address (AI companies call for many people from the same few
 addresses), 200 KB per call, 40 changes per suggestion. These counts are per server instance. The relay counts all of
-the connector's visits together, as one address: 120 a minute. Cloudflare's free plan allows 100,000 requests a day for
+the connector's visits together: 600 a minute (`AI_LIMITER`). Cloudflare's free plan allows 100,000 requests a day for
 the whole account, and nothing is charged when they run out. It also gives a request 10 ms of processor time, with some
-room for the odd longer one. A timeline of 300 items takes about 12 ms, one of 1,000 about 50. The release does the
-reading in a Durable Object, which gets 30 s.
+room for the odd longer one. A timeline of 300 items takes about 12 ms, one of 1,000 about 50. That is why the
+reading happens in a Durable Object, which gets 30 s.
 
 A timeline whose text is longer than 70,000 characters (about 400 items) comes in a short form, in pages. `lane` and
 `find` give single items in full.
@@ -39,9 +32,7 @@ A timeline whose text is longer than 70,000 characters (about 400 items) comes i
 files (`node tests/live/test_live_build.js` checks that they match). A page left open during an update then asks for a
 reload, instead of mixing old and new parts.
 
-## The release
-
-In a release the connector is a Worker of its own, not part of the app's hosting. `release.js` has the differences.
+## The Worker
 
 - Worker `timeline-studio-ai`, custom domain `ai.timelinestudio.io`, address for AI tools `https://ai.timelinestudio.io/mcp`
 - Durable Object class `Reader` (binding `READER`): opens one timeline, with 30 s of computing time. It stores nothing
@@ -74,21 +65,20 @@ new_sqlite_classes = ["Reader"]
 
 Settings of the domain that it needs, because AI tools are programs and not browsers:
 
-- **Bot Fight Mode off.** It is on today, covers the whole domain and can't be skipped for one address on the free plan.
-- A configuration rule that turns Browser Integrity Check off for `ai.timelinestudio.io` only.
+- **Bot Fight Mode off** (since 2026-12-29). It covers the whole domain and can't be skipped for one address on the free plan.
+  Changing it through the API: send all bot settings in one call, fields left out go back to their defaults.
+- Browser Integrity Check is still on. Should it ever block an AI tool, turn it off for `ai.timelinestudio.io` only, with a configuration rule.
 - The one free rate limiting rule: `ai.timelinestudio.io`, more than 60 requests in 10 seconds from one address, block for
   10 seconds. Refused requests don't reach the Worker, so they don't use up the daily limit.
 
 What a flood could still do: use up the account's 100,000 free requests of that day. Live editing and the connector then
 pause until 00:00 UTC. Nothing is charged and nothing is lost.
 
-### Order
+### Deploying a change
 
-1. Relay first: deploy `../worker-live/live-worker.js` with the binding `AI_LIMITER`. It only adds a door. Undo: roll back to the version before (Deployments > Rollback).
-2. Connector: create the Worker, its domain and the settings above. Nothing in the app points to it yet. Try it with real AI tools.
-3. App: make a branch from this one **without** `_worker.js`, `_routes.json`, `worker-ai/big.html`, merge it into master.
-   `_worker.js` also checks the address it runs at and does nothing outside preview copies, should it slip through.
-4. Take this trial down (below). Whoever added the trial's address has to add the new one.
+1. If the relay changes too, deploy `../worker-live/live-worker.js` first.
+2. `node worker-ai/build.mjs release ai-release.mjs`, then upload that file with the settings above.
+3. Undo: Workers & Pages > `timeline-studio-ai` > Deployments > Rollback.
 
 ### Off switch
 
@@ -99,8 +89,9 @@ pause until 00:00 UTC. Nothing is charged and nothing is lost.
 
 `adrotar21.github.io` is not in `HOSTS_LIVE`: no AI button, no Share button, no live timelines, nothing loaded or sent. It does get the slimmer top bar.
 
-## Taking it down
+## The trial copy
 
-Delete the branch `feature/ai-connector` on GitHub, then delete its deployments in the Cloudflare dashboard (Workers &
-Pages > timeline-studio > Deployments > Preview). The app, the relay and everyone's timelines stay as they are. A live
-timeline that was made in the trial copy also opens in the public app; end it there with Share > End sharing.
+The branch `feature/ai-connector` still runs an older way in, as a Cloudflare preview: the app with `/mcp` beside it. Its
+`_worker.js` and `_routes.json` must not get into master. To take it down, delete the branch on GitHub, then its deployments
+in the Cloudflare dashboard (Workers & Pages > timeline-studio > Deployments > Preview). Whoever added the trial's address to
+an AI tool has to add the new one. Timelines stay as they are.

@@ -3,7 +3,7 @@
 **A cross-platform, zero-dependency Gantt chart tool for project managers.**
 Download three files. Open `index.html`. Done.
 
-![Version](https://img.shields.io/badge/version-0.51.1-blue)
+![Version](https://img.shields.io/badge/version-0.52.0-blue)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
 ![Files](https://img.shields.io/badge/architecture-3_files-orange)
 
@@ -96,6 +96,15 @@ Start by laying out your timeline manually -- drag items where they make sense, 
 - **Pin protection** -- pinned items stay exactly where you put them during conversion
 
 ![Auto-Scheduling](screenshots/auto-schedule.png)
+
+### Live timelines and AI suggestions
+
+Only in the copy at [app.timelinestudio.io](https://app.timelinestudio.io), and only when you choose it.
+
+- **Share > Edit together** -- everyone with the link works on the same timeline, end-to-end encrypted, no accounts
+- **AI suggestions** -- give Claude, Codex, ChatGPT or another AI tool the link of a live timeline. It reads the timeline and suggests changes; you accept or skip each one
+
+What is stored and who can read what: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ### Export & Screenshots
 

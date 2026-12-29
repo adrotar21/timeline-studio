@@ -1,5 +1,6 @@
 /**
- * Timeline Studio — AI connector (TRIAL, on a Cloudflare preview only. See README.md here).
+ * Timeline Studio — AI connector: the tools. release.js runs them at ai.timelinestudio.io; the default export
+ * at the end is the older trial copy and does nothing outside preview addresses. See README.md here.
  *
  * A small remote MCP server. A person adds its address to an AI tool once, then pastes the link of a live
  * timeline into a chat. The AI can read that timeline and leave suggestions; a person accepts them in the app.
