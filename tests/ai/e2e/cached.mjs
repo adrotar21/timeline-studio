@@ -5,5 +5,5 @@ const s=http.createServer((q,p)=>{const u=q.url.split('?')[0],f=path.join(R,u===
 const b=await H.browser();let bad=0;const ok=(c,l)=>{if(!c)bad++;console.log(c?'✓':'✗',l)};const x=await b.newContext({viewport:{width:1300,height:700}});await x.route(/fonts\./,r=>r.abort());
 const p=await x.newPage();const U='http://localhost:8377/';const live=()=>p.evaluate(async()=>{await LiveLoader.load();return[...document.scripts].map(s=>s.src).filter(s=>/live|ai-/.test(s)).length});
 await p.goto(U);ok(await p.evaluate(()=>App._version)==='0.51.1','visited 0.51.1');await live();
-R=NEW;await p.goto('about:blank');await p.goto(U);ok(await p.evaluate(()=>App._version)==='0.52.0','next visit gets 0.52.0: '+await p.evaluate(()=>App._version));ok(await p.locator('.view-btn svg:visible').count()===0,'with its own styles');
+R=NEW;await p.goto('about:blank');await p.goto(U);ok(await p.evaluate(()=>App._version)==='0.52.1','next visit gets 0.52.1: '+await p.evaluate(()=>App._version));ok(await p.locator('.view-btn svg:visible').count()===0,'with its own styles');
 ok(await live().then(n=>n>=5,e=>console.log(e.message)),'and its own live and AI files');console.log(bad?bad+' failed':'all passed');await b.close();s.close();process.exit(bad);
