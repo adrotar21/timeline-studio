@@ -74,8 +74,10 @@ Everything above is about working on your own, which is how the app always start
 
 - **Who can read it then:** the AI, and the company that runs it (Anthropic, OpenAI or xAI, for example). They get the whole timeline, not just one lane. What they keep is up to their own privacy policy and your settings there.
 - **The Timeline Studio connector** fetches the timeline for the AI. The key is in the link you gave the AI, so the connector can read the timeline while it answers, usually for less than a second. It keeps no copy, no link and no log. This is the one place where a Timeline Studio server sees a timeline it can read.
-- **What an AI can do:** read, and leave suggestions. Nothing changes until someone who can edit accepts a suggestion. The edit link itself allows editing, so treat a chat that contains it like the link.
-- **How to stop:** choose **Share > Replace links**. The link in the AI's chat no longer opens the timeline. What the AI has already read stays with the company that runs it.
+- **What an AI can do:** read, and leave suggestions. A suggestion changes nothing until someone who can edit accepts it.
+- **If you let it change things by itself:** a switch in the ✨ AI panel, off for every timeline until someone with the edit link turns it on there, lets an AI set a status, progress or owner and add a note or a link without waiting. It then applies to every AI that has the edit link. Each change is listed under the AI's name and can be undone. Dates, names, lanes, new items and removals still wait for a person.
+- **Treat the chat like the link:** the edit link in it allows editing.
+- **How to stop:** choose **Share > Replace links**. The link in the AI's chat no longer opens the timeline, and the switch goes back to off. What the AI has already read stays with the company that runs it.
 - **At work:** check that you may give the timeline to that AI before you paste the link.
 
 The connector ([source](../worker-ai/release.js)) runs on Cloudflare at `ai.timelinestudio.io`. Like any web server it sees the address of whoever calls it, which here is the AI company's. It uses it to limit misuse and doesn't store it.

@@ -1,0 +1,7 @@
+// someone types in the notes while an AI adds one, at many different moments
+import * as H from '../../live/e2e/h.mjs'; import {plan} from './plan.mjs'; import {mcp} from './ai-lib.mjs';
+const b=await H.browser(),U='http://localhost:8300/',ai=await mcp();const a=await H.person(b,U,{solo:plan,vp:{width:1440,height:860}});const u=await H.shareLive(a);await a.evaluate(()=>document.getElementById('lv-modal').remove());await H.live(a);await a.evaluate(()=>TLSLiveAI._t.allow(true));await H.live(a);await H.wait(900);
+let lost=0;const N=+process.argv[2]||12;for(let i=0;i<N;i++){const id=['v1','h1','s1','h3','s2','v2'][i%6];await a.evaluate(id=>{const it=App.gi(id);App.editItem=it;App.sel=[id];App.renderPanel(it)},id);const n=a.locator('#pp-notes');await n.click();await n.press('End');
+ const pr=ai.call('make_changes',{link:u,summary:'S',assistant:'Claude',changes:[{id,add_note:'AI'+i,why:'w'}]});await H.wait(i*25);await n.pressSequentially(' Mine'+i,{delay:i%3*15});const during=await n.inputValue();const r=await pr;await H.wait(500);await a.evaluate(()=>document.activeElement.blur());await H.wait(900);
+ const x=await a.evaluate(id=>App.gi(id).notes,id),ok=x.includes('Mine'+i)&&(r.err||x.includes('AI'+i));if(!ok)lost++;console.log(ok?'✓':'✗',i,JSON.stringify(x),'field:',JSON.stringify(during),r.err?'ERR '+r.text.slice(0,120):'')}
+console.log('lost '+lost+' of '+N);await b.close();await ai.close();process.exit(lost?1:0)

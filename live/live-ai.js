@@ -1,24 +1,30 @@
 /* Timeline Studio — live timelines, part 3: suggestions from an AI.
  *
- * An AI never changes the timeline. It leaves a suggestion, and a person accepts or skips each change here.
+ * An AI leaves a suggestion, and a person accepts or skips each change here.
  * Accepting is an ordinary edit by that person: one undo step, listed in "Changes" as theirs, "suggested by …".
+ *
+ * People can also let AIs make small changes by themselves (TLSAI.small): off unless someone here switches it on, for
+ * this timeline only. The connector then writes the change, the entry in "Changes" and a record of what was before.
+ * That record is a set like the others, marked now:1 and already decided, so older versions list it as accepted.
  *
  * Stored in the shared document under 'ai', sealed so that only people with the edit link can read it:
  *   s<time><id>          one set of suggested changes
  *   d<time><id>:<n>      what was decided about change n, and by whom (one record each, so two people can
- *                        go through the same list at once)
+ *                        go through the same list at once). For a change an AI made itself, y:0 means undone.
+ *   on                   whether AIs may make small changes themselves: {y, n: who switched it, t, tz}
  * Everything read from there goes through TLSAI.clean() and onto the page as text only.
  */
 (function(){
 'use strict';
 const A=window.TLSAI,C=window.TLSLiveCore,te=new TextEncoder(),td=new TextDecoder();
 const CONNECTOR=LiveLoader.aiAddress();
-let L,H,map,sets=[],open=false,hover='';
+let L,H,map,sets=[],open=false,hover='',may=null,switching=false;
 let over=false;   // the timeline is no longer live, or this link no longer opens it
 const waiting=()=>over?0:sets.reduce((n,s)=>n+s.ch.filter((c,i)=>c&&!s.done[i]).length,0);
 
 function start(l,h){
-  L=l;H=h;if(L.view)return;map=L.model.doc.getMap('ai');L.ai={draw,connect,toggle,end(){over=true;open=false;panel()}};
+  L=l;H=h;if(L.view)return;map=L.model.doc.getMap('ai');L.ai={draw,connect,toggle,undoRow,end(){over=true;open=false;panel()}};
+  document.addEventListener('input',e=>{const it=App.editItem;if(e.target.id!=='pp-notes'||!it)return;typed=typed.filter(x=>x.id===it.id&&Date.now()-x.t<4000).slice(-200);typed.push({id:it.id,was:it.notes||'',v:e.target.value,t:Date.now()})},true);
   map.observe(()=>{clearTimeout(L.ait);L.ait=setTimeout(read,60)});read();
   if(L.aiFirst){L.aiFirst=false;open=true;panel();connect(true)}
 }
@@ -30,14 +36,91 @@ async function read(){
     for(let i=0;i<s.ch.length;i++){const d=map.get('d'+k.slice(1)+':'+i),o=d&&await unseal(d);if(o)s.done[i]={y:!!o.y,n:A.text(o.n,40)||'Someone',t:+o.t||0}}
     out.push(s);
   }
-  const had=waiting();sets=out;const n=waiting();
+  const o=map.get('on')&&await unseal(map.get('on'));may=o?{y:o.y===1,n:A.text(o.n,40)||'Someone',t:+o.t||0}:null;
+  const had=waiting(),knew=new Set(sets.map(s=>s.k));sets=out;const n=waiting(),news=L.aiSeen?out.filter(s=>s.now&&!knew.has(s.k)):[];
+  if(news.length){const s=news[0];App.toast(s.by+' (AI) changed '+(s.ch.length===1&&news.length===1?'“'+s.ch[0].x+'”':news.reduce((q,x)=>q+x.ch.length,0)+' things'),'info',6000,'See',()=>{open=true;panel()})}
   if(n>had&&L.aiSeen)App.toast((sets[0].by)+' suggests '+(n-had)+(n-had===1?' change':' changes'),'info',6000,'Review',()=>{open=true;panel()});
-  L.aiSeen=true;pill();panel();draw();
+  L.aiSeen=true;for(const s of news)keepBoth(s);pill();panel();draw();
+}
+/* Notes are one text, and the last one to write it wins. When an AI adds a note in the very moment someone here is typing in
+ * the same box, one of the two would be lost. Whoever is typing puts both back: what they typed, then the AI's note. */
+let typed=[];
+function keepBoth(s){
+  if(over||H.ro())return;
+  s.ch.forEach((c,i)=>{
+    const add=c&&c.set.addNote,it=add&&s.done[i]&&s.done[i].y&&App.gi(c.id);if(!it)return;
+    const mine=typed.filter(x=>x.id===c.id&&Date.now()-x.t<4000);if(!mine.length)return;
+    const now=it.notes||'',had=new Set(mine.flatMap(x=>[x.was,x.v]).map(x=>x.replace(/\s+$/,'')));let want=null;
+    const at=('\n'+now).indexOf('\n'+add);
+    if(at<0)want=!now.includes(add)&&had.has(now.replace(/\s+$/,''))?A.put({notes:now},{addNote:add}).notes:null;          // theirs won
+    else{const own=mine.filter(x=>!x.v.includes(add)).pop(),was=now.slice(0,Math.max(0,at-1)),rest=now.slice(at+add.length);   // the AI won
+      if(own&&own.v.trim()&&own.v.replace(/\s+$/,'')!==was&&had.has(was))want=A.put({notes:own.v},{addNote:add}).notes+rest}
+    if(want===null||want===now||want.length>20000)return;
+    it.notes=want;H.pushNow('me');H.softPanel();
+  });
 }
 const decide=(s,list,y)=>Promise.all(list.map(async i=>['d'+s.k.slice(1)+':'+i,await L.crypt.sealHist(te.encode(JSON.stringify({y:y?1:0,n:L.me.name,u:H.myId(),t:Date.now()})))])).then(r=>L.model.doc.transact(()=>{for(const[k,v]of r)if(!map.has(k))map.set(k,v)},'stamp'));
 /* The AI button in the top bar says when something waits */
 function pill(){const b=document.getElementById('btn-ai'),n=waiting();if(!b)return;b.classList.toggle('wait',!!n);b.classList.toggle('on',open);b.setAttribute('aria-expanded',open);b.textContent='';b.append(H.el('span','tg-ic','✨'),H.el('span','tg-tx',n?'Review':'AI'));if(n)b.append(H.el('span','tg-n',String(n)));
-  b.dataset.tooltip=n?n+(n===1?' change':' changes')+' suggested by an AI. Nothing happens until you accept it.':'Suggestions from an AI, and how to connect one'}
+  b.dataset.tooltip=n?n+(n===1?' change':' changes')+' suggested by an AI. '+(n===1?'It waits':'They wait')+' until you accept or skip '+(n===1?'it.':'them.'):'Suggestions from an AI, and how to connect one'}
+
+/* ── Small changes an AI makes by itself ─────────────────────────────── */
+/* Only from here can this be switched: the connector has no tool for it. The time zone is for the date an AI's status change gets. */
+async function allow(y){
+  if(over||switching)return;switching=true;
+  try{
+    let tz='';try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){}
+    const v=await L.crypt.sealHist(te.encode(JSON.stringify({y:y?1:0,n:L.me.name,u:H.myId(),t:Date.now(),tz})));
+    L.model.doc.transact(()=>map.set('on',v),'stamp');may={y,n:L.me.name,t:Date.now()};
+    L.feed.note({a:'edit',c:'meta',id:'meta',x:'',f:[['AI makes small changes itself',y?'off':'on',y?'on':'off']]});L.feed.flush();
+    App.toast(y?'An AI with the edit link can now make small changes itself.':'From now on an AI can only suggest.','success',4000);
+  }finally{switching=false}
+}
+const WATCH=()=>'Set up a scheduled check that runs every [hour]. Each time, look at [ticket, page or Slack thread]. When [it is closed], use the Timeline Studio connector to set the status of [item] to [status] directly and add a short note that says where you saw it. If anything is unclear, leave a suggestion instead. Stop the check once that is done. Timeline: '+H.editLink();
+function switchBox(){
+  const{el,btn}=H,on=!!(may&&may.y),d=el('div','lv-ai-may'+(on?' on':'')),l=el('label'),c=el('input');c.type='checkbox';c.checked=on;c.id='lv-ai-may';c.disabled=over;
+  c.onchange=async()=>{const y=c.checked;c.disabled=true;await allow(y);d.replaceWith(switchBox())};
+  l.append(c,el('b','','Let an AI make small changes by itself'));d.append(l);
+  d.append(el('p','','It can then set a status, progress or owner, add a note and add a link without waiting for you. Dates, removals and everything else still wait. This goes for every AI that has the edit link of this timeline. Each change is listed here and under Changes, with an undo.'));
+  if(may)d.append(el('div','lv-note','Switched '+(on?'on':'off')+' by '+may.n+', '+H.ago(may.t)+'.'));
+  if(on){const k=btn('lv-text','Copy a request that watches something',()=>copy(k,WATCH()));d.append(k)}
+  return d;
+}
+const byAI=()=>sets.filter(s=>s.now);
+/* One press takes an AI's own change back, now or weeks later, by anyone who can edit. What people changed after it stays. It is an edit like any other. */
+async function takeBack(s,list){
+  if(over||H.ro())return;
+  const go=list.filter(i=>s.ch[i]&&s.done[i]&&s.done[i].y),did=[],left=new Set();if(!go.length)return;
+  H.pushNow('me');
+  const plan=[];for(const i of go){const c=s.ch[i],it=App.gi(c.id);if(!it){App.toast('“'+c.x+'” is not on the timeline any more, so there is nothing to undo.','info',5000);continue}
+    const r=A.back(it,c);for(const k of r.left)left.add(k);if(Object.keys(r.put).length)plan.push([i,c])}
+  const kept=[...left].join(' and ');
+  if(!plan.length){if(kept)App.toast('Nothing was undone: the '+kept+(left.size>1?' have':' has')+' been changed again since.','info',6000);return}
+  App.snap();for(const[i,c]of plan){const it=App.gi(c.id);Object.assign(it,A.back(it,c).put);did.push(i)}
+  H.pushNow('me');App.refreshPanel();App.sched();
+  const r=await Promise.all(did.map(async i=>['d'+s.k.slice(1)+':'+i,await L.crypt.sealHist(te.encode(JSON.stringify({y:0,n:L.me.name,u:H.myId(),t:Date.now()})))]));
+  L.model.doc.transact(()=>{for(const[k,v]of r)map.set(k,v)},'stamp');
+  App.toast('Undone: '+(did.length===1?'“'+s.ch[did[0]].x+'” is as it was before '+s.by+' changed it.':did.length+' changes by '+s.by+'.')+(kept?' The '+kept+(left.size>1?' have':' has')+' been changed again since, so that stays.':''),'success',5000);
+}
+/* The same, from the list under "Changes" */
+function undoRow(row,e){
+  const s=sets.find(x=>x.k===e.r&&x.now);if(!s)return;const list=s.ch.map((c,i)=>i).filter(i=>s.ch[i]&&s.ch[i].id===e.id),d=s.done[list[0]];if(!d)return;
+  if(!d.y){row.append(H.el('span','lv-note','Undone by '+d.n));return}
+  const b=H.btn('lv-text','Undo',async()=>{b.disabled=true;await takeBack(s,list);await read();H.closeDialog();H.histDialog()});b.setAttribute('aria-label','Undo the change of '+(e.x||'this item'));row.append(b);
+}
+function madeCard(s){
+  const{el,btn}=H,b=el('section','lv-ai-set'),h=el('div','lv-ai-who');h.append(el('i','','✨'),el('b','',s.by+' (AI)'),el('span','',(s.who?'for '+s.who+', ':'')+H.ago(s.t)));b.append(h);if(s.sum)b.append(el('p','',s.sum));
+  s.ch.forEach((c,i)=>{if(!c)return;const d=s.done[i]||{},x=el('div','lv-ai-c made'+(d.y?'':' done')),t=el('div','lv-ai-t');t.append(el('em','',d.y?'Changed':'Undone'),el('b','',c.x));x.append(t);lay(x,c,s);
+    const y=el('div','lv-ai-why',c.why);if(c.src)y.append(el('small','',c.src));x.append(y);
+    const q=el('div','lv-ai-b');q.append(d.y?btn('btn btn-secondary','Undo',e=>{e.stopPropagation();takeBack(s,[i])}):el('span','lv-note','Undone by '+(d.n||'someone')));x.append(q);
+    x.onclick=()=>{const it=App.gi(c.id);if(it)App._scrollItemClear(it)};b.append(x)});
+  return b;
+}
+/* What a change sets, a line for each */
+function lay(x,c,s){
+  const el=H.el;for(const[l,a,v,col,url]of rows(c,s)){const r=el('div','lv-ai-v'),val=(tag,q)=>{const n=el(tag);if(col&&/^#[0-9a-f]{6}$/i.test(q)){const k=el('i','lv-ai-sw');k.style.background=q;n.append(k)}n.append(q);return n};
+    if(l)r.append(el('span','',l));if(a!==undefined)r.append(val('s',a),' → ');r.append(val('strong',v));if(url)r.append(el('code','',url));x.append(r)}
+}
 
 /* ── In plain words ──────────────────────────────────────────────────── */
 const KINDS={lane:'lane',sub:'sub-lane',hol:'holiday',set:'setting',view:'saved view'};
@@ -260,10 +343,12 @@ function panel(){
   const top=p?p.scrollTop:0,was=p;fx={};sig={};
   const{el,btn}=H;p=el('aside','lv-ai');p.id='lv-ai';p.setAttribute('aria-label','Suggestions from an AI');
   const h=el('div','lv-ai-h');h.append(el('b','','Suggestions'),btn('modal-close','×',()=>{open=false;panel()}));p.append(h);
-  const cur=sets.filter(s=>s.ch.some((c,i)=>c&&!s.done[i])),old=sets.filter(s=>!cur.includes(s));
-  if(!cur.length)p.append(el('p','lv-ai-none',sets.length?'All done. Nothing is waiting.':'Nothing here yet. When an AI suggests changes, you accept or skip them here.'));
+  const cur=sets.filter(s=>s.ch.some((c,i)=>c&&!s.done[i])),old=sets.filter(s=>!cur.includes(s)&&!s.now),made=byAI();
+  if(!cur.length)p.append(el('p','lv-ai-none',sets.some(s=>!s.now)?'All done. Nothing is waiting.':'Nothing here yet. When an AI suggests changes, you accept or skip them here.'));
   if(!cur.length)p.append(asking());
   for(const s of cur)p.append(safeCard(s));
+  p.append(switchBox());
+  if(made.length){p.append(el('div','lv-h lv-h2','Changed by an AI'));for(const s of made.slice(0,6))p.append(madeCard(s));if(made.length>6)p.append(el('div','lv-note','Older ones are under Changes.'))}
   if(old.length){p.append(el('div','lv-h lv-h2','Earlier'));for(const s of old.slice(0,8)){const y=s.done.filter(d=>d&&d.y).length,n=s.done.filter(d=>d&&!d.y).length;const r=el('div','lv-note');r.append(el('b','',s.by),': '+(s.sum||'')+' ('+y+' accepted, '+n+' skipped)');p.append(r)}}
   if(cur.length){const f=el('div','lv-ai-f');f.append(btn('lv-text','Ask for more, or connect another AI',()=>connect()));p.append(f)}
   if(was)was.remove();document.body.append(p);p.scrollTop=top;draw();
@@ -296,8 +381,7 @@ function card(s){
     const c=s.ch[i];if(!c)continue;const d=s.done[i],x=el('div','lv-ai-c '+c.a+(d?' done':'')),w=d?null:check(c,s),t=el('div','lv-ai-t');
     t.append(el('em','',{edit:'Change',add:'Add',del:'Remove'}[c.a]+(c.k?' '+KINDS[c.k]:'')),el('b','',(c.k==='sub'?(subOf(c.id)||{x:{}}).x.name:c.k==='lane'?(App.gs(c.id)||{}).name:'')||(c.k==='sub'&&c.set.name)||c.x||c.set.name||''));x.append(t);
     if(!d){
-      for(const[l,a,v,col,url]of rows(c,s)){const r=el('div','lv-ai-v'),val=(tag,q)=>{const n=el(tag);if(col&&/^#[0-9a-f]{6}$/i.test(q)){const k=el('i','lv-ai-sw');k.style.background=q;n.append(k)}n.append(q);return n};
-        if(l)r.append(el('span','',l));if(a!==undefined)r.append(val('s',a),' → ');r.append(val('strong',v));if(url)r.append(el('code','',url));x.append(r)}
+      lay(x,c,s);
       const y=el('div','lv-ai-why',c.why);if(c.src)y.append(el('small','',c.src));x.append(y);
       if(w)x.append(el('div','lv-ai-w',w.m));
       sig[s.k+':'+i]=JSON.stringify([w]);
@@ -371,7 +455,7 @@ const TOOLS=[
 function connect(fresh){
   const{el,btn}=H,{b,f}=H.dialog('Work with an AI');b.parentNode.style.width='600px';
   if(fresh)b.append(el('div','lv-ai-ok','Your timeline is live. Its links are under Share.'));
-  b.append(el('p','','Your AI can read this timeline and suggest changes from a Slack thread, a document or your mail. Nothing changes until someone here accepts it.'));
+  b.append(el('p','','Your AI can read this timeline and suggest changes from a Slack thread, a document or your mail. '+(may&&may.y?'It can make small changes itself. Everything else waits until someone here accepts it.':'Nothing changes until someone here accepts it.')));
   b.append(el('div','lv-h lv-h3','1. Once: add Timeline Studio to your AI'));
   const l=el('div','lv-ai-tools');for(const[n,t,url,label,also]of TOOLS){const r=el('div','lv-ai-tool'),x=el('div');x.append(el('b','',n),el('span','',t));const q=btn('btn btn-secondary',label,()=>url?launch(url(),/Codex/.test(n)?'Codex':'Grok Build'):copy(q,CONNECTOR));r.append(x);if(also){const k=btn('lv-text',also[0],()=>copy(k,also[1]()));r.append(k)}r.append(q);l.append(r)}b.append(l);
   const h=el('p','lv-ai-hand'),k=btn('lv-text','Copy address',()=>copy(k,CONNECTOR));h.append('To add it by hand, look for MCP servers or connectors in your AI tool\'s settings, pick Streamable HTTP if it asks, and paste the connector\'s address. ',k);b.append(h);
@@ -379,6 +463,7 @@ function connect(fresh){
   const t=el('textarea','form-input lv-ai-ask');t.readOnly=true;t.rows=3;t.value=request();t.onfocus=()=>t.select();
   const c=btn('btn btn-primary','Copy',()=>copy(c,t.value,t)),q2=el('div','lv-ai-b');q2.append(c,btn('btn btn-secondary','Open in Codex',()=>launch(codex(t.value),'Codex')));b.append(t,q2);
   b.append(el('div','lv-note','What this shares: the link lets your AI, and the company that runs it, read this timeline. The Timeline Studio connector also reads it while it answers, and keeps nothing.'));
+  b.append(switchBox());
   const m=el('details','lv-ai-paste');m.append(el('summary','','No connector? Copy and paste instead'));
   const c2=btn('btn btn-secondary','Copy timeline for an AI',()=>copy(c2,prompt()));
   const a=el('textarea','form-input lv-ai-ask');a.rows=3;a.placeholder='Paste the AI\'s answer here';const err=el('div','lv-err');
@@ -402,5 +487,5 @@ function take(t){
 }
 async function leave(rec){const v=await L.crypt.sealHist(te.encode(JSON.stringify(A.clean(rec))));L.model.doc.transact(()=>map.set('s'+Date.now().toString(36).padStart(9,'0')+C.LiveCrypto.token(4),v),'stamp')}
 
-window.TLSLiveAI={BUILD:'2026-12-29c',start,_t:{prompt,take,leave,accept,run,decide,check,effects,effectSay,rows,together,sets:()=>sets,open:v=>{open=v;panel()}}};
+window.TLSLiveAI={BUILD:'2026-12-29e',start,_t:{prompt,take,leave,accept,run,decide,check,effects,effectSay,rows,together,allow,takeBack,may:()=>may,sets:()=>sets,open:v=>{open=v;panel()}}};
 })();

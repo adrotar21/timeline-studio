@@ -364,7 +364,7 @@ function describe(before,after,chg){
 const cleanEntry=e=>{
   if(!e||typeof e!=='object'||typeof e.t!=='number'||!isFinite(e.t))return null;
   const T=TEXT(120),a=ONE(['add','del','edit','many','back'],'edit')(e.a);
-  return{t:e.t,u:ID(e.u),n:T(e.n).slice(0,40)||'Someone',a,c:ONE(['items','lanes','subs','meta'],'items')(e.c),id:ID(e.id),x:T(e.x),k:NUM(0,1e5,0)(e.k),...(T(e.v)?{v:T(e.v).slice(0,40)}:{}),
+  return{t:e.t,u:ID(e.u),n:T(e.n).slice(0,40)||'Someone',a,c:ONE(['items','lanes','subs','meta'],'items')(e.c),id:ID(e.id),x:T(e.x),k:NUM(0,1e5,0)(e.k),...(T(e.v)?{v:T(e.v).slice(0,40)}:{}),...(ID(e.r)?{r:e.r}:{}),
     f:Array.isArray(e.f)?e.f.slice(0,12).filter(Array.isArray).map(q=>q.length>1?[T(q[0]),T(q[1]),T(q[2])]:[T(q[0])]):[]};
 };
 /* Recent changes: one sealed record per person and thing, updated while they keep working on it.
@@ -669,6 +669,6 @@ class LiveLink{
   destroy(){this.closed=true;this.gen++;clearInterval(this._ping);clearTimeout(this._rt);clearTimeout(this._td);removeEventListener('online',this._online);try{this.ws&&this.ws.close()}catch(e){}this.ws=null}
 }
 
-root.TLSLiveCore={BUILD:'2026-12-29c',LiveModel,LiveFeed,describe,cleanEntry,LiveCrypto,LiveLink,Store,orderKeys,mergeDialog,proofOfWork,sha256words,PERSONAL,LIVE_FORMAT,Y,clean:{ID,HEX,TEXT,URLX}};
+root.TLSLiveCore={BUILD:'2026-12-29e',LiveModel,LiveFeed,describe,cleanEntry,LiveCrypto,LiveLink,Store,orderKeys,mergeDialog,proofOfWork,sha256words,PERSONAL,LIVE_FORMAT,Y,clean:{ID,HEX,TEXT,URLX}};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.TLSLiveCore;
 })(typeof window!=='undefined'?window:globalThis);

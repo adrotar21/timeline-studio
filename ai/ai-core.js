@@ -10,6 +10,7 @@
  *                suggestions: what would change, from what, to what, why, and where the AI read it.
  *                All or nothing: one bad entry sends the whole list back with a reason the AI can act on.
  *   clean()      checks a stored suggestion again when it is read. Anyone with the edit link can write one.
+ *   small(), checkNow(), put(), back()   changes an AI may make by itself, where people have switched that on
  */
 (function(root){
 'use strict';
@@ -305,13 +306,57 @@ function losses(p,list){
   return r;
 }
 
+/* ── Changes an AI makes by itself ───────────────────────────────────────
+ * Only where people have switched it on for this timeline, and only these: they touch nothing but the one item and
+ * can be taken back. No dates, nothing taken away or emptied, nothing new, nothing about lanes, settings or views. */
+const SMALL=['status','progress','owner','addNote','addLink'],NOW={changes:20,hour:60};
+const small=c=>!!c&&!c.k&&c.a==='edit'&&!!c.id&&Object.keys(c.set).length>0&&Object.keys(c.set).every(k=>SMALL.includes(k)&&c.set[k]!=='');
+/* The AI says what it saw. If that has changed since, or the change is already there, it is not made (again). */
+function checkNow(p,items){
+  const bad=[],go=[],there=[],st=p.statusDefs||[],say=(k,v)=>k==='status'?(st.find(s=>s.id===v)||{}).name||'':k==='progress'?v||0:v||'',q=v=>v===''?'empty':'"'+text(String(v),80)+'"';
+  (Array.isArray(items)?items:[]).forEach((c,n)=>{
+    const no=m=>bad.push('Change '+(n+1)+': '+m),it=c&&typeof c==='object'?p.items.find(i=>i.id===c.id):null;if(!it){no('there is no item with id "'+text(String(c&&c.id),80)+'". Use an id from read_timeline.');return}
+    const r={action:'edit',id:it.id,why:c.why,source:c.source},seen=c.seen&&typeof c.seen==='object'?c.seen:{};let stop=false,asked=0;
+    for(const k of['status','progress','owner'])if(c[k]!==undefined){
+      asked++;const now=say(k,it[k]);
+      const same=(a,b)=>k==='progress'?(+a||0)===(+b||0):low(a)===low(b);
+      if(k!=='progress'&&low(c[k])===''){no(k+' can\'t be emptied directly. Use suggest_changes for that.');stop=true;continue}
+      if(same(c[k],now))continue;
+      if(seen[k]===undefined){no('also give seen.'+k+': what read_timeline showed'+(k==='progress'?' (0 when it showed none)':' ("" when it showed none)')+'.');stop=true;continue}
+      if(!same(seen[k],now)){no('the '+k+' of "'+it.name+'" is '+q(now)+' now, not '+q(seen[k])+'. Someone changed it after you read it. Read the timeline again before you decide.');stop=true;continue}
+      r[k]=c[k]}
+    if(c.add_note!==undefined){asked++;const v=text(c.add_note,MAX.note);if(v&&!('\n'+(it.notes||'')+'\n').includes('\n'+v+'\n')){if((it.notes||'').length+v.length+1>MAX.notes){no('the notes of "'+it.name+'" are full.');stop=true}else r.add_note=c.add_note}}
+    if(c.add_link!==undefined){asked++;const u=web(c.add_link&&c.add_link.url);if(!u||!(it.links||[]).some(k=>k.url===u))r.add_link=c.add_link}
+    if(!asked){no('nothing to change is given. Directly you can set status, progress or owner, and add a note or a link. Use suggest_changes for anything else.');return}
+    if(stop)return;if(Object.keys(r).length>4)go.push(r);else there.push(it.name);
+  });
+  return{bad,go,there};
+}
+/* The new values of one item, and for the way back what each one was. Only what is still as the AI left it goes back. */
+const addTo=(notes,v)=>(notes?notes.replace(/\s+$/,'')+'\n':'')+v;
+function put(it,s,day){
+  const r={};if(has(s,'status')){r.status=s.status;r.statusDate=day}for(const k of['progress','owner'])if(has(s,k))r[k]=s[k];
+  if(s.addNote)r.notes=addTo(it.notes||'',s.addNote);if(s.addLink)r.links=[...(it.links||[]),{...s.addLink}];return r;
+}
+function back(it,c){
+  const r={},left=[],s=c.set,w=c.was;
+  if(has(s,'status')){if((it.status||'')===s.status){r.status=w.status||'';r.statusDate=r.status?w.statusDate||'':''}else left.push('status')}
+  if(has(s,'progress')){if((it.progress||0)===s.progress)r.progress=w.progress||0;else left.push('progress')}
+  if(has(s,'owner')){if((it.owner||'')===s.owner)r.owner=w.owner||'';else left.push('owner')}
+  if(s.addNote){const n='\n'+(it.notes||'')+'\n',i=n.lastIndexOf('\n'+s.addNote+'\n');if(i>=0)r.notes=(n.slice(0,i)+n.slice(i+1+s.addNote.length)).replace(/^\n|\n$/g,'');else left.push('note')}
+  if(s.addLink){if((it.links||[]).some(k=>k.url===s.addLink.url))r.links=it.links.filter(k=>k.url!==s.addLink.url);else left.push('link')}
+  return{put:r,left};
+}
+/* People have taken back this very change, and the item is as it was before: an AI on a schedule must not make it again */
+const refused=(it,c,recs)=>recs.some(r=>r.ch.some((x,i)=>x&&x.id===c.id&&r.back[i]&&Object.keys(c.set).some(k=>has(x.set,k)&&JSON.stringify(x.set[k])===JSON.stringify(c.set[k])&&(!has(x.was,k)||(it[k]||'')===(x.was[k]||'')))));
+
 /* ── Reading a stored suggestion ─────────────────────────────────────── */
 const T=n=>v=>text(v,n),D=v=>isDate(v)?v:null,B=v=>v===true||v===false?v:null,ids=v=>Array.isArray(v)?v.slice(0,200).map(id).filter(Boolean):null;
 const safe=t=>t===BOOL?B:v=>{const r=t.in(t.out(v));return r===undefined?null:r};
 const linkIn=v=>{const u=v&&web(v.url);return u?{name:text(v.name,120)||u,url:u}:null};
 const deps=v=>Array.isArray(v)?v.slice(0,20).filter(d=>d&&id(d.id)).map(d=>({id:d.id,type:TYPES.includes(d.type)?d.type:'FS',lag:typeof d.lag==='number'&&Math.abs(d.lag)<=5000?Math.round(d.lag):0})):null;
 const FIELD={
-  item:{type:v=>v==='task'?'task':'milestone',name:T(MAX.name),swimlaneId:id,subSwimId:id,startDate:D,endDate:D,date:D,owner:T(100),status:id,progress:v=>typeof v==='number'&&v>=0&&v<=100?Math.round(v):0,
+  item:{type:v=>v==='task'?'task':'milestone',name:T(MAX.name),swimlaneId:id,subSwimId:id,startDate:D,endDate:D,date:D,owner:T(100),status:id,statusDate:D,progress:v=>typeof v==='number'&&v>=0&&v<=100?Math.round(v):0,
     notes:T(MAX.notes),addNote:T(MAX.note),addLink:linkIn,delLink:v=>v&&typeof v.url==='string'?{name:text(v.name,120),url:text(v.url,1000)}:null,addDeps:deps,delDeps:ids,...Object.fromEntries(LOOKS.map(f=>[f.k,safe(f.t)]))},
   lane:{name:T(MAX.name),color:v=>HEX.in(v)||null,owner:T(40),after:id},sub:{name:T(MAX.name),laneId:id,owner:T(40),after:id},
   hol:{name:T(200),start:D,end:D,skip:B},set:{},view:{name:T(40),hide:ids,shrink:ids},
@@ -334,8 +379,15 @@ function clean(o){
     return e;
   };
   const ch=o.ch.slice(0,MAX.changes).map(c=>{try{return one(c)}catch(x){return null}});
-  return ch.some(Boolean)?{t:o.t,by:text(o.by,MAX.by)||'An AI',who:text(o.who,MAX.by),sum:text(o.sum,MAX.sum),ch}:null;
+  return ch.some(Boolean)?{t:o.t,by:text(o.by,MAX.by)||'An AI',who:text(o.who,MAX.by),sum:text(o.sum,MAX.sum),...(o.now===1&&ch.every(c=>!c||small(c))?{now:1}:{}),ch}:null;
 }
+/* What the connector tells an AI about its two ways of changing things. Not for copy and paste, which only suggests. */
+const TWO=[
+  'There are two ways to update a timeline. suggest_changes works on every timeline and for every kind of change: a person accepts or skips each one in the app. make_changes changes the timeline right away, with nobody there to accept it, and only does small things: set the status, progress or owner of an item, add a note, add a link.',
+  'make_changes only works where people have switched it on for that timeline. read_timeline says so under "access". It is off by default, and only a person can switch it on, in Timeline Studio under AI. While it is off, make_changes leaves the same changes as suggestions, so nothing is lost.',
+  'Use make_changes when the person asked you to update the timeline yourself, or to watch something and update it, and the source plainly says so. If they asked for suggestions, or you are not sure, use suggest_changes. Dates, removals, new items, lanes, settings and anything else always go through suggest_changes.',
+  'To watch something, set up a scheduled task or automation in your own tool, if it has them. This connector can\'t wake you up. Each time: look at the source first, read the timeline only if there is news, then update it. Don\'t repeat a change or suggestion that a person has undone or skipped, and stop once the thing is closed.',
+];
 /* Instructions both ways use, so an AI behaves the same with the connector and with copy and paste */
 const RULES=[
   'Only suggest what a source you were asked to use, or the person you are working for, actually says. If it is unclear or still being discussed, leave it out and tell the person.',
@@ -346,6 +398,6 @@ const RULES=[
 ];
 const lines=T=>Object.entries(T).map(([k,f])=>k+': '+f.t.d+(f.only?' ('+f.only+'s only)':'')).join('; ');
 const HELP={look:lines(LOOK),settings:lines(SET)+'. Zoom, week or month scale, row height and what is locked are each person\'s own choice and can\'t be set for others: say so if someone asks'};
-root.TLSAI={BUILD:'2026-12-29c',outline,part,normalize,knockOn,losses,brief,alone,clean,text,web,isDate,viewLists,dep,at,holId,RULES,MAX,LOOK,WORK,LOOKS,SET,HELP};
+root.TLSAI={BUILD:'2026-12-29e',has,outline,part,normalize,knockOn,losses,brief,alone,clean,text,web,isDate,viewLists,dep,at,holId,RULES,TWO,NOW,small,checkNow,put,back,refused,MAX,LOOK,WORK,LOOKS,SET,HELP};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.TLSAI;
 })(typeof window!=='undefined'?window:globalThis);

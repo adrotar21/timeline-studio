@@ -1,7 +1,7 @@
 # AI connector
 
 A small remote MCP server that lets an AI tool read a live timeline and leave suggestions on it. A person accepts or
-skips each one in the app.
+skips each one in the app. Where people have switched it on for a timeline, an AI can also make small changes itself.
 
 - Address for AI tools: `https://ai.timelinestudio.io/mcp`
 - Worker: `timeline-studio-ai` (`release.js`, which uses the tools in `ai-worker.js`)
@@ -11,8 +11,26 @@ skips each one in the app.
 - It gets the link from the AI tool, opens that timeline for one request, and forgets it. While it answers, it sees
   the timeline in the clear, which the relay in `../worker-live` never does. `docs/PRIVACY.md` says so.
 - It has no storage. Suggestions are saved with the timeline itself, encrypted, by the relay that live timelines use.
-- It has no tool that changes a timeline.
-- It refuses private owner links. With a view-only link an AI can read and not suggest.
+- `suggest_changes` changes nothing on the timeline.
+- `make_changes` does, and only where someone has ticked "Let an AI make small changes by itself" under AI in the app.
+  See "Changes without anyone there" below.
+- It refuses private owner links. With a view-only link an AI can read, not suggest or change.
+
+## Changes without anyone there
+
+- Off for every timeline until a person who can edit switches it on. The switch is a sealed record (`on`, in the `ai`
+  map), written by the app only. No tool sets it. A timeline that has never heard of it, a record that can't be read,
+  new links after "Replace links" and a copy of a timeline all mean off.
+- Only the status, progress or owner of an item that exists, a note added below the others, and a link added.
+  `small()` in `ai/ai-core.js` decides. None of these moves a date or touches another item. Everything else is a suggestion.
+- While it is off, `make_changes` leaves the same thing as a suggestion.
+- The AI says what it saw. If someone has changed that since, nothing is written. The same call twice changes nothing twice.
+- Each change is written with an entry under Changes, named "<AI> (AI)", and with a record of what was there before.
+  Undo in the app puts back what is still as the AI left it. After an undo the same change is refused, so that an AI
+  on a schedule doesn't put it back.
+- At most 20 changes per call and 60 an hour per timeline. 60 lists of suggestions and changes are kept per timeline:
+  finished ones go first. When the record of an undo is gone, the same change can be made again.
+- App versions from before this show the changes and the history entries, without the undo button.
 
 ## Limits
 

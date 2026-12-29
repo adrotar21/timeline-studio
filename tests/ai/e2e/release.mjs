@@ -3,7 +3,7 @@ let n=0,bad=0;const ok=(c,l)=>{n++;if(!c)bad++;console.log(c?'✓':'✗',l)};
 const mcp=async u=>{const c=new Client({name:'t',version:'1'});await c.connect(new StreamableHTTPClientTransport(new URL(u+'/mcp')));return{c,call:async(name,a)=>{const r=await c.callTool({name,arguments:a});return{err:!!r.isError,text:r.content.map(x=>x.text).join('\n')}}}};
 const b=await H.browser();let S=await start();
 const a=await H.person(b,S.app,{solo:plan});await H.shareLive(a);await H.live(a);const L=await a.evaluate(()=>TLSLive._test.links());
-let m=await mcp(S.ai);ok((await m.c.listTools()).tools.length===3,'three tools');
+let m=await mcp(S.ai);ok((await m.c.listTools()).tools.length===4,'four tools');
 let r=await m.call('read_timeline',{link:L.edit});ok(!r.err&&/Mount and housing/.test(r.text),'reads through the private door');
 r=await m.call('suggest_changes',{link:L.edit,summary:'s',assistant:'Claude',items:[{action:'edit',id:'h2',date:'2027-01-29',why:'w'}]});ok(!r.err&&/Suggested 1 change/.test(r.text),'suggests');
 await H.until(async()=>/Review/.test(await a.innerText('#btn-ai')),6000,'arrives');ok(true,'arrives in the open page');
