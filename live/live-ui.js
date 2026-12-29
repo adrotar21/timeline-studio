@@ -142,7 +142,7 @@ function onSynced(first){
     if(L.conn.recovered)App.toast('Changes you made here while offline have been added','info',5000);
     L.poll=setInterval(()=>{if(document.visibilityState==='visible')pushNow('me')},1500);setInterval(status,30000);
     if(L.own&&ls.get('tls3_live_fresh','')===L.room)linkDialog('new');
-    if(window.TLSLiveAI)TLSLiveAI.start(L,{el,btn,dialog,closeDialog,myId,pushNow,editLink,copyText,ago,niceVal,dayToX,metrics,ro,ls});
+    if(window.TLSLiveAI)TLSLiveAI.start(L,{el,btn,dialog,closeDialog,myId,pushNow,editLink,copyText,ago,niceVal,dayToX,metrics,ro,ls,personFor});
   }else pullSoon();
   here(true);showPeople();
 }
@@ -552,6 +552,13 @@ function setOwner(l,s,id){
   for(const x of subs)if(x.ownerId&&x.ownerId===l.ownerId)delete x.ownerId;
   App.sched();
 }
+/* Someone by name: a person already known here, or a new one who hasn't joined yet */
+function personFor(n){
+  if(n.toLowerCase()===L.me.name.toLowerCase()&&L.me.name)return myId();
+  const hit=Object.entries(App.proj.people||{}).find(([,x])=>x.name.toLowerCase()===n.toLowerCase());if(hit)return hit[0];
+  const id='p_'+LiveCrypto.token(9),used=new Set(Object.values(App.proj.people||{}).map(x=>x.color).concat(L.me.color,others().map(o=>o.c))),free=COLORS_L.filter(c=>!used.has(c[1]));
+  setPerson(id,{name:n.slice(0,40),color:pick(free.length?free:COLORS_L)[1],ph:true});return id;
+}
 function ownerPop(anchor,l,s){
   const p=pop(anchor,'lv-own-pop'),cur=s?s.ownerId||'':l.ownerId||'';
   App.hideTT();
@@ -565,8 +572,7 @@ function ownerPop(anchor,l,s){
   if(s){const lo=l.ownerId&&person(l.ownerId);add('',{name:lo?'Same as the lane ('+lo.name+')':'No separate owner'})}else add('',{name:'No owner'});
   const f=el('input','form-input');f.maxLength=40;f.placeholder='Someone else: type a name, press Enter';
   f.onkeydown=e=>{if(e.key!=='Enter')return;const n=f.value.trim().replace(/\s+/g,' ');if(!n)return;
-    const hit=Object.entries(App.proj.people||{}).find(([,x])=>x.name.toLowerCase()===n.toLowerCase());let id=hit&&hit[0];
-    if(!id){id='p_'+LiveCrypto.token(9);const used=new Set(Object.values(App.proj.people||{}).map(x=>x.color).concat(L.me.color,others().map(o=>o.c)));const free=COLORS_L.filter(c=>!used.has(c[1]));setPerson(id,{name:n.slice(0,40),color:pick(free.length?free:COLORS_L)[1],ph:true})}
+    const id=personFor(n);
     setOwner(l,s,id);closePop()};
   p.append(f,el('div','lv-note','A label only: anyone with the link can still edit this lane.'));
   p.place();
