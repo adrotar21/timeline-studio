@@ -17,7 +17,7 @@ export class Reader extends DurableObject {
 const HOME = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Timeline Studio for AI tools</title>
 <style>body{font:16px/1.55 system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 20px;color:#1a2332}code{background:#f1f3f6;padding:3px 7px;border-radius:5px}</style>
 <h1>Timeline Studio for AI tools</h1><p>Add this address to Claude, Codex, ChatGPT or Grok: <code>https://ai.timelinestudio.io/mcp</code></p>
-<p>The AI can then read a live timeline you give it the link of, and suggest changes to it. Nothing changes until you accept it in <a href="https://app.timelinestudio.io">Timeline Studio</a>.</p>
+<p>The AI can then read a live timeline you give it the link of, and suggest changes to it. Nothing changes until you accept it in <a href="https://app.timelinestudio.io">Timeline Studio</a>, unless you switch on there that an AI can make small changes to that timeline by itself.</p>
 <p>It reads the timeline while it answers and keeps no copy. The company that runs your AI tool can read it too. <a href="https://timelinestudio.io/privacy">Privacy policy</a></p></html>`;
 
 export default {
