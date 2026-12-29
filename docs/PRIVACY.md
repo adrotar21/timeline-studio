@@ -42,12 +42,16 @@ This isn't about trust — unless you choose Edit together, the architecture mak
 |---|---|
 | **No backend for your projects** | The app itself is static files. Unless you choose [Edit together](#editing-together-live-timelines), the only server-side code involved is the tiny usage counter below, which accepts nothing but a random ID. |
 | **No project database** | Unless you choose Edit together, there is nowhere to store your project data, even if it were somehow sent. The usage counter's database holds only random IDs and dates. |
-| **No project uploads** | Unless you choose Edit together, the app never sends your file contents over the network. The only outgoing requests are Google Fonts (for the typeface), optional license validation and the anonymous daily usage count described below — none contain project data. |
+| **No project uploads** | Unless you choose Edit together, the app never sends your file contents over the network. The only outgoing requests are Google Fonts (for the typeface), the check of a license key if you entered one (only the key is sent) and the anonymous daily usage count described below — none contain project data. |
 | **Browser sandboxing** | Your browser only allows the app to read files you explicitly select. The File API is read-only and user-initiated. |
 | **Local Storage is local** | Auto-saved session data lives on your device, scoped to your browser. No server can access it. |
 | **No tracking of you** | No cookies, no third-party analytics scripts, no names, no IP addresses stored. Just one random ID per browser, per day, with the app version and which copy you used, for a user count. |
 
 ---
+
+## License keys
+
+If you buy a license, our license service stores your email address, the key, and the status and dates of your subscription. Stripe (through its company Link) sells the subscription and takes the payment; we never receive card details. Resend delivers the email with your key. When you enter a key, the app sends the key, and nothing else, to `license.timelinestudio.io` when you enter it and then about every three days. Without a key, nothing is sent there. Source: `worker-license/`.
 
 ## Editing together (live timelines)
 
@@ -70,8 +74,10 @@ Everything above is about working on your own, which is how the app always start
 
 - **Who can read it then:** the AI, and the company that runs it (Anthropic, OpenAI or xAI, for example). They get the whole timeline, not just one lane. What they keep is up to their own privacy policy and your settings there.
 - **The Timeline Studio connector** fetches the timeline for the AI. The key is in the link you gave the AI, so the connector can read the timeline while it answers, usually for less than a second. It keeps no copy, no link and no log. This is the one place where a Timeline Studio server sees a timeline it can read.
-- **What an AI can do:** read, and leave suggestions. Nothing changes until someone who can edit accepts a suggestion. The edit link itself allows editing, so treat a chat that contains it like the link.
-- **How to stop:** choose **Share > Replace links**. The link in the AI's chat no longer opens the timeline. What the AI has already read stays with the company that runs it.
+- **What an AI can do:** read, and leave suggestions. A suggestion changes nothing until someone who can edit accepts it.
+- **If you let it change things by itself:** a switch in the ✨ AI panel, off for every timeline until someone with the edit link turns it on there, lets an AI set a status, progress or owner and add a note or a link without waiting. It then applies to every AI that has the edit link. Each change is listed under the AI's name and can be undone. Dates, names, lanes, new items and removals still wait for a person.
+- **Treat the chat like the link:** the edit link in it allows editing.
+- **How to stop:** choose **Share > Replace links**. The link in the AI's chat no longer opens the timeline, and the switch goes back to off. What the AI has already read stays with the company that runs it.
 - **At work:** check that you may give the timeline to that AI before you paste the link.
 
 The connector ([source](../worker-ai/release.js)) runs on Cloudflare at `ai.timelinestudio.io`. Like any web server it sees the address of whoever calls it, which here is the AI company's. It uses it to limit misuse and doesn't store it.
