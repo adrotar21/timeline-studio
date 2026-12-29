@@ -1,5 +1,7 @@
 # Browser checks for the AI suggestions
 
+- `direct.mjs`, `direct-hard.mjs`: changes an AI makes by itself: the switch, a change with the app closed, history, undo, what is refused, junk, limits, offline
+- `direct-old.mjs`: the same with 0.52.0 (in /tmp/v520) and 0.51.1 (in /tmp/v511) open beside it
 - `button.mjs`: the AI button always opens the list: tab hidden, connection lost, double click, other views
 - `header.mjs`: the top bar and the strip at the bottom: alone, on a copy without live editing, live, view only, offline
 - `copy-views.mjs`: copy links made by the version before and by this one keep saved views and status descriptions

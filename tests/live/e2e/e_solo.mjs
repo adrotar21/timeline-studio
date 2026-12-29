@@ -41,7 +41,7 @@ await Promise.all(Object.entries(P).filter(([n])=>!only||n===only).map(async([n,
   if(n!=='big'){const[lm,lx]=[await link(m),await link(x)];A(/^#p=/.test(lm)&&/^#p=/.test(lx),n+' links');
    const R=[];for(const[port,h]of[[PM,lm],[PB,lm],[PM,lx],[PB,lx]]){const p=await mk(port);await p.goto('about:blank');await p.goto('http://localhost:'+port+'/'+h);await wait(400);R.push(await p.evaluate(()=>{const o=JSON.parse(JSON.stringify(App.proj));delete o.copiedAt;for(const i of o.items)delete i.iconType;return{p:JSON.stringify(o),ban:document.querySelector('.share-banner-text').textContent,ls:localStorage.getItem('tls3')}}));A(!p.errs.length,n+' link errs '+p.errs);await p.context().close()}
    A(R.every(r=>r.p===R[0].p),n+' #p= links open the same in old and new');A(R.every(r=>r.ls===R[0].ls),'autosave same');A(/copy made/.test(R[3].ban),n+' banner '+R[3].ban.slice(0,120))}
-  const q=p=>JSON.stringify(p.reqs.filter(r=>!r.startsWith('GET blob')&&!r.startsWith('GET data')));A(q(m)===q(x),n+' requests differ '+q(m)+q(x));A(x.reqs.every(r=>!/live|WS|workers/.test(r)),n+' no live files or connections');
+  const q=p=>JSON.stringify(p.reqs.filter(r=>!r.startsWith('GET blob')&&!r.startsWith('GET data')).map(r=>r.replace(/\?v=[\w-]+$/,'')));A(q(m)===q(x),n+' requests differ '+q(m)+q(x));A(x.reqs.every(r=>!/live|WS|workers/.test(r)),n+' no live files or connections');
   A(!m.errs.length&&!x.errs.length,n+' errors '+m.errs+'|'+x.errs);
   console.log((1?'✓ ':'')+'solo: '+n+' compared, old against new');for(const p of[m,x,m2,x2])await p.context().close();
 }));

@@ -142,7 +142,7 @@ function onSynced(first){
     if(L.conn.recovered)App.toast('Changes you made here while offline have been added','info',5000);
     L.poll=setInterval(()=>{if(document.visibilityState==='visible')pushNow('me')},1500);setInterval(status,30000);
     if(L.own&&ls.get('tls3_live_fresh','')===L.room)linkDialog('new');
-    if(window.TLSLiveAI&&LiveLoader.aiOn())TLSLiveAI.start(L,{el,btn,dialog,closeDialog,myId,pushNow,editLink,copyText,ago,niceVal,dayToX,metrics,ro,ls,personFor});
+    if(window.TLSLiveAI&&LiveLoader.aiOn())TLSLiveAI.start(L,{el,btn,dialog,closeDialog,myId,pushNow,editLink,copyText,histDialog,ago,niceVal,dayToX,metrics,ro,ls,personFor});
   }else pullSoon();
   here(true);showPeople();
 }
@@ -704,7 +704,7 @@ function share(forAI){
   if(L.on){linkDialog();return}
   const{m,b,f}=dialog(forAI?'Work with an AI':'Edit together');
   if(forAI){
-    b.append(el('p','','Claude, Codex, ChatGPT or Grok can update this timeline from a Slack thread, a document or your mail. It only suggests. Nothing changes until you accept it.'));
+    b.append(el('p','','Claude, Codex, ChatGPT or Grok can update this timeline from a Slack thread, a document or your mail. It suggests, and nothing changes until you accept it. You can also let it make small changes by itself.'));
     const o=el('ol','lv-steps');for(const[t,x]of[['Make a live version.','That gives the AI a link to work with.'],['Connect your AI.','Once, with a button or an address to paste.'],['Ask in its chat.','Then accept or skip each change here.']]){const i=el('li');i.append(el('b','',t),' '+x);o.append(i)}
     b.append(o,el('div','lv-h lv-h3','About the live version'));
   }
@@ -832,7 +832,7 @@ function histDialog(){
   pushNow('me');
   L.feed.read().then(l=>{
     feed.textContent='';if(!l.length)feed.append(el('div','lv-note','None yet. Changes made from now on show up here.'));
-    for(const e of l){const r=el('div','lv-item lv-chg');r.append(sentence(e,e.u===myId()?'You':e.n));if(e.v)r.firstChild.append(' (suggested by '+e.v+')');r.append(el('em','',ago(e.t)));feed.append(r)}
+    for(const e of l){const r=el('div','lv-item lv-chg');r.append(sentence(e,e.u===myId()?'You':e.n));if(e.v)r.firstChild.append(' (suggested by '+e.v+')');if(e.r&&L.ai)L.ai.undoRow(r,e);r.append(el('em','',ago(e.t)));feed.append(r)}
   });
   L.conn.versions().then(l=>{
     vers.textContent='';if(!l.length)vers.append(el('div','lv-note','None yet. The first one appears after about an hour of use.'));
@@ -887,7 +887,7 @@ function restore(m,at){
 }
 
 /* A page opened before an update loads these files later. If its own part is older, it has to be reloaded first. */
-const BUILD='2026-12-29a';
+const BUILD='2026-12-29b';
 const fresh=f=>(...a)=>{
   if(typeof LiveLoader==='undefined'||LiveLoader.BUILD===BUILD)return f(...a);
   if(f===open){try{if(!sessionStorage.getItem('tls3_reloaded')){sessionStorage.setItem('tls3_reloaded','1');location.reload();return}}catch(e){}}
