@@ -24,6 +24,7 @@ const waiting=()=>over?0:sets.reduce((n,s)=>n+s.ch.filter((c,i)=>c&&!s.done[i]).
 
 function start(l,h){
   L=l;H=h;if(L.view)return;map=L.model.doc.getMap('ai');L.ai={draw,connect,toggle,undoRow,end(){over=true;open=false;panel()}};
+  document.addEventListener('input',e=>{const it=App.editItem;if(e.target.id!=='pp-notes'||!it)return;typed=typed.filter(x=>x.id===it.id&&Date.now()-x.t<4000).slice(-200);typed.push({id:it.id,was:it.notes||'',v:e.target.value,t:Date.now()})},true);
   map.observe(()=>{clearTimeout(L.ait);L.ait=setTimeout(read,60)});read();
   if(L.aiFirst){L.aiFirst=false;open=true;panel();connect(true)}
 }
@@ -39,7 +40,24 @@ async function read(){
   const had=waiting(),knew=new Set(sets.map(s=>s.k));sets=out;const n=waiting(),news=L.aiSeen?out.filter(s=>s.now&&!knew.has(s.k)):[];
   if(news.length){const s=news[0];App.toast(s.by+' (AI) changed '+(s.ch.length===1&&news.length===1?'“'+s.ch[0].x+'”':news.reduce((q,x)=>q+x.ch.length,0)+' things'),'info',6000,'See',()=>{open=true;panel()})}
   if(n>had&&L.aiSeen)App.toast((sets[0].by)+' suggests '+(n-had)+(n-had===1?' change':' changes'),'info',6000,'Review',()=>{open=true;panel()});
-  L.aiSeen=true;pill();panel();draw();
+  L.aiSeen=true;for(const s of news)keepBoth(s);pill();panel();draw();
+}
+/* Notes are one text, and the last one to write it wins. When an AI adds a note in the very moment someone here is typing in
+ * the same box, one of the two would be lost. Whoever is typing puts both back: what they typed, then the AI's note. */
+let typed=[];
+function keepBoth(s){
+  if(over||H.ro())return;
+  s.ch.forEach((c,i)=>{
+    const add=c&&c.set.addNote,it=add&&s.done[i]&&s.done[i].y&&App.gi(c.id);if(!it)return;
+    const mine=typed.filter(x=>x.id===c.id&&Date.now()-x.t<4000);if(!mine.length)return;
+    const now=it.notes||'',had=new Set(mine.flatMap(x=>[x.was,x.v]).map(x=>x.replace(/\s+$/,'')));let want=null;
+    const at=('\n'+now).indexOf('\n'+add);
+    if(at<0)want=!now.includes(add)&&had.has(now.replace(/\s+$/,''))?A.put({notes:now},{addNote:add}).notes:null;          // theirs won
+    else{const own=mine.filter(x=>!x.v.includes(add)).pop(),was=now.slice(0,Math.max(0,at-1)),rest=now.slice(at+add.length);   // the AI won
+      if(own&&own.v.trim()&&own.v.replace(/\s+$/,'')!==was&&had.has(was))want=A.put({notes:own.v},{addNote:add}).notes+rest}
+    if(want===null||want===now||want.length>20000)return;
+    it.notes=want;H.pushNow('me');H.softPanel();
+  });
 }
 const decide=(s,list,y)=>Promise.all(list.map(async i=>['d'+s.k.slice(1)+':'+i,await L.crypt.sealHist(te.encode(JSON.stringify({y:y?1:0,n:L.me.name,u:H.myId(),t:Date.now()})))])).then(r=>L.model.doc.transact(()=>{for(const[k,v]of r)if(!map.has(k))map.set(k,v)},'stamp'));
 /* The AI button in the top bar says when something waits */
