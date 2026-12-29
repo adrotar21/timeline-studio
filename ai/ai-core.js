@@ -122,12 +122,16 @@ function normalize(p,asked){
     fn(c,no,{a:a||'edit',x:'',why,src:text(c.source,MAX.src),set:{},was:{}})});
   const quote=v=>'"'+text(String(v===undefined?'':v),80)+'"';
 
+  /* One thing may come up in two entries (two people asked for two things), as long as they don't set the same field */
+  const touched=new Map(),again=(e,no)=>{const k=(e.k||'')+' '+e.id,t=touched.get(k);if(!t){touched.set(k,{del:e.a==='del',f:new Set(Object.keys(e.set))});return false}
+    const both=Object.keys(e.set).filter(f=>t.f.has(f)&&!/^(addDeps|delDeps|addNote|addLink)$/.test(f));if(t.del||e.a==='del'||both.length){no(quote(e.x)+' is in the list twice, and '+(both.length?'both set the same thing. Keep one.':'one of them removes it. Keep one.'));return true}
+    for(const f in e.set)t.f.add(f);return false};
+
   /* Lanes first, so that everything after can use the new names. V = the lanes as they would be. */
   const V=p.swimlanes.map(l=>({id:l.id,name:l.name,names:[low(l.name)],o:l,subs:(l.subSwimlanes||[]).map(s=>({id:s.id,name:s.name,names:[low(s.name)],o:s}))}));
   const who=i=>i&&p.people&&p.people[i]?p.people[i].name:'';
   const find=(arr,name)=>{let r=arr.filter(x=>low(x.name)===low(name));if(!r.length)r=arr.filter(x=>x.names.includes(low(name)));return r},all=arr=>arr.filter(x=>!x.gone).map(x=>x.name).join(', ');
   const laneOf=(name,no)=>{const l=find(V,name);if(l.length===1&&!l[0].gone)return l[0];no(l.length>1?'more than one lane is called '+quote(name)+'. Rename one first.':l.length?'the lane '+quote(name)+' is being removed in the same list.':'no lane is called '+quote(name)+'. Lanes: '+all(V)+'.');return null};
-  const seenLane=new Set();
   each(L.lanes,'Lane change',(c,no,e)=>{
     const sub=c.sub_lane!==undefined;e.k=sub?'sub':'lane';let arr=V,lane=null;
     if(sub){lane=laneOf(c.lane,no);if(!lane)return;arr=lane.subs}
@@ -135,9 +139,9 @@ function normalize(p,asked){
     let t;
     if(e.a==='add'){if(find(arr,name).some(x=>!x.gone)){no('there already is a '+kind+' called '+quote(name)+'.');return}
       t={id:newId(),name,names:[low(name)],subs:[],fresh:true};e.id=t.id;e.set.name=name;if(sub)e.set.laneId=lane.id;else e.set.color=['#2c5f7c','#1b7f6a','#6b4c9a','#b45309','#a23b72','#475569','#0284c7','#b91c1c'].find(x=>!V.some(l=>low(l.o?l.o.color:l.color)===x))||'#2c5f7c'}
-    else{const f=find(arr,name);if(f.length!==1||f[0].gone){no((f.length>1?'more than one '+kind+' is':'no '+kind+' is')+' called '+quote(name)+'. They are: '+all(arr)+'.');return}t=f[0];if(t.fresh){no(quote(name)+' is new in this list. Put everything about it in one change.');return}if(seenLane.has(t.id)){no(quote(name)+' is in the list twice. Put everything about it in one change.');return}seenLane.add(t.id);e.id=t.id}
+    else{const f=find(arr,name);if(f.length!==1||f[0].gone){no((f.length>1?'more than one '+kind+' is':'no '+kind+' is')+' called '+quote(name)+'. They are: '+all(arr)+'.');return}t=f[0];if(t.fresh){no(quote(name)+' is new in this list. Put everything about it in one change.');return}e.id=t.id}
     e.x=sub?lane.name+' / '+t.name:t.name;
-    if(e.a==='del'){if(!sub&&V.filter(x=>!x.gone).length<2){no('a timeline needs at least one lane.');return}t.gone=true;late.push(e);return}
+    if(e.a==='del'){if(!sub&&V.filter(x=>!x.gone).length<2){no('a timeline needs at least one lane.');return}if(again(e,no))return;t.gone=true;late.push(e);return}
     const put=(k,v,w)=>{if(e.a==='edit'){if(low(w)===low(v)&&(k!=='name'||w===v))return;e.was[k]=w}e.set[k]=v};
     if(e.a==='edit'&&c.new_name!==undefined){const v=text(c.new_name,MAX.name);if(!v){no('the name can\'t be empty.');return}if(find(arr,v).some(x=>x!==t&&!x.gone)){no('there already is a '+kind+' called '+quote(v)+'.');return}put('name',v,t.name);t.name=v;t.names.push(low(v))}
     if(c.color!==undefined){if(sub){no('a sub-lane has the color of its lane.');return}const v=HEX.in(c.color);if(!v){no('color must be '+HEX.d+'.');return}put('color',v,(t.o||{}).color||'')}
@@ -147,7 +151,7 @@ function normalize(p,asked){
       if(e.a==='add'||has(e.set,'after')){if(i>=0)arr.splice(i,1);arr.splice(after?arr.findIndex(x=>x.id===after)+1:0,0,t)}}
     else if(e.a==='add')arr.push(t);
     if(!Object.keys(e.set).length){no('nothing is different from what the timeline already says about '+quote(name)+'.');return}
-    if(t.fresh)t.color=e.set.color;out.push(e);
+    if(again(e,no))return;if(t.fresh)t.color=e.set.color;out.push(e);
   });
 
   const hs=p.holidays||[],seenHol=new Set();
@@ -165,7 +169,7 @@ function normalize(p,asked){
     out.push(e);
   });
 
-  const items=new Map(p.items.map(i=>[i.id,i])),fresh=new Map(),gone=new Set(),seen=new Set(),st=p.statusDefs||[];
+  const items=new Map(p.items.map(i=>[i.id,i])),fresh=new Map(),gone=new Set(),st=p.statusDefs||[];
   for(const c of L.items)if(c&&c.action==='add'&&typeof c.id==='string'&&c.id){if(items.has(c.id)||fresh.has(c.id))bad.push('New item '+quote(c.name)+': the label '+quote(c.id)+' is already used. Pick another.');else fresh.set(c.id,newId())}
     else if(c&&c.action==='remove')gone.add(c.id);
 
@@ -184,9 +188,8 @@ function normalize(p,asked){
   each(L.items,'Change',(c,no,e)=>{
     const it=e.a==='add'?null:items.get(c.id);
     if(e.a!=='add'&&!it){no('there is no item with id '+quote(c.id)+'. Use an id from read_timeline.');return}
-    if(it){if(seen.has(it.id)){no(quote(it.name)+' is in the list twice. Put everything about one item in one change.');return}seen.add(it.id)}
     e.x=text(it?it.name:c.name,MAX.name);if(it)e.id=it.id;else{e.id=fresh.get(c.id)||newId();after.set(e.id,new Set());nameOf.set(e.id,e.x)}
-    if(e.a==='del'){e.was={...(it.type==='task'?{startDate:it.startDate,endDate:it.endDate}:{date:it.date})};out.push(e);return}
+    if(e.a==='del'){e.was={...(it.type==='task'?{startDate:it.startDate,endDate:it.endDate}:{date:it.date})};if(!again(e,no))out.push(e);return}
     const type=it?it.type:c.type==='task'?'task':c.type==='milestone'?'milestone':'';
     if(!type){no('type must be task or milestone.');return}
     if(it&&c.type&&c.type!==it.type){no('the type of an item can\'t be changed.');return}
@@ -236,7 +239,7 @@ function normalize(p,asked){
       for(const k in T)if(src[k]!==undefined){const f=T[k];if(f.only&&f.only!==type){no(where+k+' is only for a '+f.only+'.');return}const v=f.t.in(src[k]);if(v===undefined){no(where+k+' must be '+f.t.d+'.');return}
         const w=it?at(it,f):f.def;if(it&&low(w)===low(v))continue;e.set[f.k]=v;if(it)e.was[f.k]=w===undefined?'':w}}
     if(it&&!Object.keys(e.set).length){no('nothing is different from what the timeline already says about '+quote(it.name)+'.');return}
-    out.push(e);
+    if(!again(e,no))out.push(e);
   });
   for(const[e,no]of checkLoop){const go=[...after.get(e.id)],been=new Set();let loop=false;while(go.length&&!loop){const x=go.pop();if(x===e.id)loop=true;else if(!been.has(x)){been.add(x);go.push(...(after.get(x)||[]))}}if(loop){no(quote(e.x)+' would come after itself, in a circle.');break}}
   out.push(...late);

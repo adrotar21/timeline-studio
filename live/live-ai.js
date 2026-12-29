@@ -195,7 +195,8 @@ const MOVES=['startDate','endDate','date','addDeps','delDeps','durMode','pinned'
 const canMove=c=>c.k?c.k==='hol'||c.k==='set'&&A.SET[c.id].heavy||c.k==='sub'&&c.a!=='edit'||c.k==='lane'&&c.a==='del':c.a==='del'||MOVES.some(k=>k in c.set);
 function effects(list){
   const none={moved:[],lost:[],cut:[],late:[],sub:[]};if(!list.some(canMove))return none;
-  const was=App.proj,old=new Map(was.items.map(i=>[i.id,i])),mine=new Map(list.filter(c=>!c.k&&c.id).map(c=>[c.id,c])),before=App.getViolatedDepIds();
+  const was=App.proj,old=new Map(was.items.map(i=>[i.id,i])),mine=new Map(),before=App.getViolatedDepIds();
+  for(const c of list)if(!c.k&&c.id){const m=mine.get(c.id);mine.set(c.id,m?{a:c.a==='del'?'del':m.a,set:{...m.set,...c.set}}:c)}
   try{
     App.proj=U.deep(was);run(list,true);App.runSchedule();
     const r=none,now=new Map(App.proj.items.map(i=>[i.id,i]));
@@ -337,11 +338,11 @@ function connect(){
 }
 function prompt(){
   const why='"why":"one short sentence","source":"who, where, when"';
-  return'Below is a project timeline. Suggest updates to it from the messages or document I give you.\n\nRules:\n- '+A.RULES.join('\n- ')+'\n\nAnswer with one JSON code block and nothing else in it. Leave out every list and every field that is not needed:\n{"assistant":"your name","summary":"what this update is about",\n'
+  return'Below is a project timeline. Suggest updates to it from the messages or document I give you.\n\nRules:\n- '+A.RULES.join('\n- ')+'\n\nAnswer with one JSON code block in the shape below, then in plain words what you left out and anything I should know. Leave out every list and every field that is not needed. If something would start before what it now comes after, suggest a new date too, or tell me:\n{"assistant":"your name","summary":"what this update is about",\n'
    +'"items":[{"action":"edit|add|remove","id":"item id (for a new item: any short label, so other changes can refer to it)","type":"task|milestone (add)","name":"","lane":"lane name","sub_lane":"","start":"YYYY-MM-DD (task)","end":"YYYY-MM-DD (task, last day)","date":"YYYY-MM-DD (milestone)","owner":"","status":"one of the statuses","progress":0,"days_counted":"all days|work days only","pinned":false,"add_note":"","replace_notes":"","add_link":{"name":"","url":""},"remove_link":"address","add_dependencies":[{"id":"the item it comes after","type":"FS|SS|FF|SF","lag_days":0}],"remove_dependencies":["id"],"look":{},'+why+'}],\n'
    +'"lanes":[{"action":"edit|add|remove","lane":"lane name","sub_lane":"only when it is about a sub-lane","new_name":"","color":"#rrggbb","owner":"","after":"lane it goes below, or \\"\\" for first",'+why+'}],\n'
    +'"holidays":[{"action":"edit|add|remove","id":"holiday id (edit, remove)","name":"","start":"YYYY-MM-DD","end":"YYYY-MM-DD","skip_work_days":true,'+why+'}],\n'
-   +'"settings":[{"setting":"name","value":"",'+why+'}],\n'
+   +'"settings":[{"setting":"name","value":"text, number or true/false",'+why+'}],\n'
    +'"views":[{"action":"edit|add|remove","view":"view name","new_name":"","hide_lanes":["lane"],"shrink_lanes":["lane"],'+why+'}]}\n\nWhat can go in look: '+A.HELP.look+'.\n\nSettings: '+A.HELP.settings+'.\n\nTimeline:\n'+JSON.stringify(A.outline(App.proj,U.iso(new Date())))+'\n\nMy messages or document:\n';
 }
 function take(t){
