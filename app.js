@@ -221,12 +221,12 @@ const _TIER_CONFIG_DEFAULTS={
 };
 
 const App={
-  _version:'0.51.1',
+  _version:'0.52.0',
   _LICENSING_ENABLED:true, /* Kill switch: set false to bypass all tier gating — flip to true when ready to enforce */
   _tierConfig:null,_resolvedTier:'free',
   proj:newProj(),sel:[],slSel:[],_slSelManual:[],undoStack:[],redoStack:[],
   view:'timeline',panelCollapsed:false,panelLocked:false,editItem:null,
-  _panelHintCooldown:0,_wasExpandedBeforeDataView:false,_lockPillHintCD:0,_hidePillHintCD:0,_pillHoverTimer:null,
+  _panelHintCooldown:0,_wasExpandedBeforeDataView:false,_lockPillHintCD:0,_hidePillHintCD:0,
   _hasFS:!!window.showSaveFilePicker,
   _dirty:false,_dataDirty:false,_raf:null,_unsaved:false,_shareMode:false,_fileHintShown:false,_storedHandle:null,
   _sortCol:null,_sortDir:'asc',
@@ -626,6 +626,7 @@ const App={
     }
     if(!await this._loadFromHash()){if(this._shareLoadFailed)this.proj=newProj();else this.loadAuto()}this.migrate();this._loadShortcuts();this._buildShortcutMap();
     try{this.panelCollapsed=localStorage.getItem('tls3_panelCollapsed')==='1';this.panelLocked=localStorage.getItem('tls3_panelLocked')==='1'}catch(e){}
+    if(window.innerWidth<600)this.panelCollapsed=true;/* phones: open, it would cover most of the timeline. Not saved, so wider windows start as before */
     if(this.panelCollapsed){this.$.panel_tab.classList.remove('hidden');this.$.props_panel.classList.add('panel-hidden');this._syncLockTab()}else{this._renderEmptyPanel()}
     this._syncPanelPad();this.applyTheme();this.bind();this.sched();if(this.proj.items.length)this._pendingFit=true;
     if(this._liveLink)LiveLoader.open(this._liveLink);
@@ -807,8 +808,23 @@ const App={
       if(typeof v.name!=='string'||!v.name)v.name='Untitled view';
       if(typeof v.created!=='number')v.created=Date.now();
       if(!v.slStates||typeof v.slStates!=='object')v.slStates={};
+      this._mendView(v,p.swimlanes);
     });
     if(!p.version||p.version<3)p.version=3;
+  },
+
+  /* Copy links shorten field names (SK), and opening one gives the long names back. In a saved view that also
+     caught two things that were never shortened: `c`, how a lane is collapsed, came back as `color`, and a lane id
+     that looks like a short name (`a`) as the long one. Nothing was lost, so put both right, also in files saved from such a copy. */
+  _mendView(v,lanes){
+    const own=(o,ids)=>{for(const k of Object.keys(o))if(!ids.has(k)&&Object.prototype.hasOwnProperty.call(SK,k)&&ids.has(SK[k])&&!(SK[k] in o)){o[SK[k]]=o[k];delete o[k]}};
+    own(v.slStates,new Set(lanes.map(l=>l.id)));
+    const subIds=new Set(lanes.flatMap(l=>(l.subSwimlanes||[]).map(s=>s.id)));
+    for(const e of Object.values(v.slStates)){
+      if(!e||typeof e!=='object')continue;
+      if(e.c==null&&['minimized','collapsed','expanded'].includes(e.color)){e.c=e.color;delete e.color}
+      if(e.subs&&typeof e.subs==='object')own(e.subs,subIds);
+    }
   },
 
   _getStatusDef(statusId){
@@ -1536,10 +1552,10 @@ const App={
     for(const k of projStrip)if(JSON.stringify(p[k])===JSON.stringify(def[k]))delete p[k];
     /* holidays — strip if empty */
     if(Array.isArray(p.holidays)&&!p.holidays.length)delete p.holidays;
-    /* statusDefs — strip if all 7 match canonical defaults */
+    /* statusDefs — strip if all 7 match canonical defaults (older projects have no desc, which is not an edit) */
     if(Array.isArray(p.statusDefs)&&p.statusDefs.length===7){
       const canon=def.statusDefs;
-      const match=p.statusDefs.every((s,i)=>s.id===canon[i].id&&s.name===canon[i].name&&s.color===canon[i].color&&s.shortName===canon[i].shortName&&s.emoji===canon[i].emoji);
+      const match=p.statusDefs.every((s,i)=>s.id===canon[i].id&&s.name===canon[i].name&&(s.desc==null||s.desc===canon[i].desc)&&s.color===canon[i].color&&s.shortName===canon[i].shortName&&s.emoji===canon[i].emoji);
       if(match)delete p.statusDefs;
     }
     /* statusDisplay — strip if matches default */
@@ -1781,6 +1797,7 @@ const App={
     /* FP split button: grey out main icon when sel!==1 (unless staged/painting) */
     const fpBtn=document.getElementById('btn-fp');
     if(fpBtn)fpBtn.classList.toggle('fp-disabled',this.sel.length!==1&&!this._fpMode&&!this._fpStaged);
+    this._showFP();
     this._syncFPPopoverState();
     this._updateFileIndicator();
   },
@@ -2528,8 +2545,6 @@ const App={
     if(this.$.pill_group){
       const pg=this.$.pill_group;
       pg.addEventListener('click',e=>{const btn=e.target.closest('.pill-x');if(!btn)return;const p=btn.dataset.pill;if(p==='lock'){this.proj.locked=false;this.proj.lockH=false;this.proj.lockV=false;this.sched();this.autoSave();this.toast('Unlocked')}else if(p==='hide'){this.proj.hideMode=false;this.sched();this.toast('Showing all')}else if(p==='auto'){this.toggleSchedulingMode()}else if(p==='fp'){this.deactivateFP()}else if(p==='cp'){this.toggleCritPath()}else if(p==='sel'){this.sel=[];this.closePanel();this.sched()}});
-      pg.addEventListener('mouseenter',()=>{clearTimeout(this._pillHoverTimer);pg.classList.add('pill-hover')});
-      pg.addEventListener('mouseleave',()=>{this._pillHoverTimer=setTimeout(()=>pg.classList.remove('pill-hover'),200)});
     }
     this.$.ts_sel.onchange=e=>{this.snap();const prev=this.proj.timescale;this.proj.timescale=e.target.value;if(e.target.value==='days'){const days=U.days(this.proj.timelineStart,this.proj.timelineEnd);if(days>365)this.toast('Days scale works best for timelines under 6 months','info')}if(prev!==e.target.value)this.smartZoomForScale(e.target.value);else this.sched()};
     this.$.hl_sel.onchange=e=>{this.snap();this.proj.headerLayers=+e.target.value;this.sched()};
@@ -2802,7 +2817,7 @@ const App={
     requestAnimationFrame(()=>{const newTl=this.met();const newPx=this.dX(anchorDate,newTl);if(newPx!=null)bs.scrollLeft=Math.max(0,newPx-anchorScreenX)});
   },
   doZoomTo(t){this.doZoom(t-(this.proj.zoom||100))},
-  closeAllDD(){['file_dropdown','add_dropdown','view_dropdown','tools_dropdown'].forEach(k=>{if(this.$[k])this.$[k].classList.add('hidden')});
+  closeAllDD(){['file_dropdown','add_dropdown','view_dropdown','tools_dropdown'].forEach(k=>{if(this.$[k])this.$[k].classList.add('hidden')});LiveLoader.shut();
     this._mruExpanded=false;const sec=document.getElementById('mru-section');const arrow=document.getElementById('mru-arrow');
     if(sec)sec.classList.add('hidden');if(arrow)arrow.classList.remove('open');
     this._exportExpanded=false;const expSec=document.getElementById('exp-section');const expArr=document.getElementById('exp-arrow');
@@ -3653,8 +3668,14 @@ const App={
   _saveFPProps(props){
     try{localStorage.setItem('tls3_fpProps',JSON.stringify(props))}catch(e){}
   },
+  /* The button is in the top bar only while it can do something: one item selected, or painting under way */
+  _showFP(on){
+    const b=document.getElementById('fp-split'),pop=document.getElementById('fp-popover');
+    if(b)b.classList.toggle('hidden',!(on||this.sel.length===1||this._fpMode||this._fpStaged||(pop&&!pop.classList.contains('hidden'))));
+  },
   _showFPPopover(){
     const pop=document.getElementById('fp-popover');if(!pop)return;
+    this._showFP(true);
     const sel=this._getFPSelectedProps();
     pop.querySelectorAll('[data-fp]').forEach(cb=>{cb.checked=sel.includes(cb.dataset.fp)});
     pop.classList.remove('hidden');
@@ -3666,6 +3687,7 @@ const App={
   _hideFPPopover(){
     const pop=document.getElementById('fp-popover');if(pop)pop.classList.add('hidden');
     const ddBtn=document.getElementById('btn-fp-dd');if(ddBtn)ddBtn.classList.remove('fp-dd-open');
+    this._showFP();
   },
   _syncFPPopoverState(){
     const pop=document.getElementById('fp-popover');if(!pop||pop.classList.contains('hidden'))return;
@@ -7478,7 +7500,7 @@ const App={
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">9. Swimlanes</strong><p>Click <strong>+ Lane</strong> to add. <strong>Double-click</strong> a lane label to edit its name, color, and sub-swimlanes. <strong>Collapse</strong> lanes with the ▼ button. Minimized lanes show ▶ to expand and 👁 to hide. Drag the resize handle between lane labels and the timeline grid to adjust label column width.</p></div>
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">10. Selection & Navigation</strong><p><strong>Ctrl+click</strong> for multi-select. <strong>Alt+drag</strong> or use <strong>Lasso Mode</strong> (toolbar) for area selection. <strong>Ctrl+A</strong> selects all items. <strong>Advanced Search</strong> with regex for complex queries.</p><p><strong>Pan Mode</strong> (Tools → ✋ Pan Mode) lets you click and drag to scroll the timeline in any direction — like the hand tool in Figma or Photoshop. You can also <strong>middle-mouse drag</strong> to pan at any time without toggling. Pan and Lasso modes are mutually exclusive. Press <strong>Escape</strong> to exit Pan Mode. Bind a key to <em>Toggle Pan Mode</em> in Settings → Shortcuts for quick access.</p></div>
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">11. Export & Share</strong><p>Use 📷 for screenshots (full or viewport). Export as SVG, PNG, CSV, or JSON from <strong>Settings → Export</strong>. <strong>Fit to Content</strong> auto-zooms to show everything. Enable the <strong>Watermark</strong> in Settings to add a "Last Updated" date stamp to your timeline — it appears on-screen and is included in all exports and screenshots. You can choose the position and optionally include the project owner.</p></div>
-    ${LiveLoader.available()?`<div style="margin-bottom:16px"><strong style="color:var(--acc)">12. Edit Together</strong><p><strong>File → Edit together</strong> makes a live version that your team can open and edit at the same time. You get one link for people who can edit and one for people who can only look. Live timelines have a teal bar at the top and their own list in the File menu. Unlike everything else in the app, a live timeline is stored on a server, encrypted so that only people with a link can read it. Your own timelines stay in your browser.</p></div>`:''}
+    ${LiveLoader.available()?`<div style="margin-bottom:16px"><strong style="color:var(--acc)">12. Edit Together</strong><p><strong>Share → Edit together</strong> (also in the File menu) makes a live version that your team can open and edit at the same time. You get one link for people who can edit and one for people who can only look. Live timelines have a teal bar at the top and their own list in the File menu. The green dot on <strong>Share</strong> means that you are connected, and the number beside it is how many people are editing. The circle with your initials is you: click it to set your name. Unlike everything else in the app, a live timeline is stored on a server, encrypted so that only people with a link can read it. Your own timelines stay in your browser.</p></div>`:''}${LiveLoader.aiOn()?`<div style="margin-bottom:16px"><strong style="color:var(--acc)">13. Work with an AI</strong><p><strong>✨ AI</strong> in the top bar connects Claude, Codex, ChatGPT or Grok to a live timeline. Ask it to update the timeline from messages or a document. It can only suggest: the button then says how many suggestions wait, and you accept or skip each one. An AI you give the link to can read the whole timeline, and so can the company that runs it. The Timeline Studio connector reads it while it answers and keeps nothing. To stop an AI from opening the timeline again, choose <strong>Share → Replace links</strong>.</p></div>`:''}
     <h3 style="color:var(--tx1);margin:16px 0 12px;font-size:14px">⌨ Keyboard Shortcuts</h3>
     ${this._buildHelpShortcutTable()}
     <div style="font-size:10px;color:var(--tx3);margin-top:6px">Shortcuts marked with <span style="color:var(--acc);font-weight:700">*</span> have been customized from defaults. Manage shortcuts in <strong>Settings → Shortcuts</strong> (<kbd style="background:var(--bg2);padding:1px 4px;border-radius:3px;font-size:9px;font-family:var(--mono)">Ctrl+Shift+K</kbd>).</div>
@@ -8024,8 +8046,18 @@ document.addEventListener('DOMContentLoaded',()=>App.init());
    cleared for use on the basis that nothing is stored on a server. To add an
    address, add it here AND to ALLOWED_ORIGINS in worker-live/. */
 const LiveLoader={
+  /* The same in every file of FILES (tests/live/test_live_build.js checks). Change it whenever one of them changes: a page
+     that was open during an update then asks for a reload instead of mixing old and new parts. */
+  BUILD:'2026-12-29a',
   HOSTS_LIVE:['app.timelinestudio.io'],
-  FILES:['live/yjs.min.js','live/live-core.js','live/live-ui.js'],
+  /* Work with an AI. Empty AI_HOSTS and push to take it out of the public app; live editing stays.
+     (To stop only the connector, at once: variable PAUSED = 1 on the Worker timeline-studio-ai.) */
+  AI_HOSTS:['app.timelinestudio.io'],
+  AI_ADDRESS:'https://ai.timelinestudio.io/mcp',
+  aiOn(loc){loc=loc||location;return this.available(loc)&&!(String(loc.hostname).toLowerCase()==='app.timelinestudio.io'&&!this.AI_HOSTS.length)},
+  /* A preview copy brings its own connector along */
+  aiAddress(loc){loc=loc||location;return loc.protocol==='http:'?'http://'+loc.hostname+':'+(+loc.port+900)+'/mcp':/\.pages\.dev$/.test(loc.hostname)?loc.origin+'/mcp':this.AI_ADDRESS},
+  FILES:['live/yjs.min.js','live/live-core.js','live/live-ui.js','ai/ai-core.js','live/live-ai.js'],
   _p:null,
   available(loc){
     loc=loc||(typeof location!=='undefined'?location:null);if(!loc)return false;
@@ -8039,6 +8071,16 @@ const LiveLoader={
     if(!live||!this.available())return;
     live.classList.remove('hidden');
     if(copy)copy.innerHTML='<span>📄</span> Send a copy…';
+    /* The same two, and the AI, in the top bar */
+    const $=id=>document.getElementById(id),dd=$('share-dropdown');
+    if(dd){
+      for(const e of[this.aiOn()&&$('btn-ai'),$('share-group'),document.querySelector('.tg-sep')])if(e)e.classList.remove('hidden');
+      document.documentElement.classList.add('tg-on');
+      $('btn-ai').onclick=()=>{App.closeAllDD();this.ai()};
+      $('btn-share-menu').onclick=()=>{const open=dd.classList.contains('hidden');App.closeAllDD();if(open){dd.classList.remove('hidden');App.posDD(dd)}};
+      $('btn-top-live').onclick=()=>{this.shut();this.share()};
+      $('btn-top-copy').onclick=()=>{this.shut();App.shareProject()};
+    }
     const m=document.getElementById('share-modal');if(!m)return;
     const h=m.querySelector('h2');if(h)h.textContent='Send a copy';
     const p=m.querySelector('.modal-body p');
@@ -8086,14 +8128,18 @@ const LiveLoader={
   load(){
     if(!this._p){
       const add=(tag,o)=>new Promise((ok,no)=>{const e=Object.assign(document.createElement(tag),o);e.onload=ok;e.onerror=()=>no(new Error('load failed'));document.head.appendChild(e)});
-      this._p=(async()=>{await add('link',{rel:'stylesheet',href:'live/live.css'});for(const f of this.FILES)await add('script',{src:f})})();
+      this._p=(async()=>{await add('link',{rel:'stylesheet',href:'live/live.css'});for(const f of this.FILES)await add('script',{src:f});
+        if([window.TLSLiveCore,window.TLSLive,window.TLSAI,window.TLSLiveAI].some(x=>!x||x.BUILD!==this.BUILD))throw Object.assign(new Error('mixed'),{mixed:true})})();
       this._p.catch(()=>{this._p=null});
     }
     return this._p;
   },
   async open(link){
     if(!this.available()){this.refuse();return}
-    try{await this.load()}catch(e){App.toast('Could not load live editing. Check your connection and reload.','error',9000);return}
+    try{await this.load()}catch(e){
+      if(e.mixed)try{if(!sessionStorage.getItem('tls3_reloaded')){sessionStorage.setItem('tls3_reloaded','1');location.reload();return}}catch(x){}
+      App.toast(this.sorry(e),'error',15000,'Reload',()=>location.reload());return}
+    try{sessionStorage.removeItem('tls3_reloaded')}catch(e){}
     TLSLive.open(link);
   },
   /* A live link opened in a copy that doesn't have live editing. Nothing is loaded or sent. */
@@ -8106,10 +8152,13 @@ const LiveLoader={
     go.onclick=()=>{history.replaceState(null,'',location.pathname);location.reload()};
     f.append(go);c.append(h,b,f);m.append(mk('div','modal-overlay'),c);document.body.append(m);go.focus();
   },
-  async share(){
-    try{await this.load()}catch(e){App.toast('Could not load live editing. Check your connection and try again.','error',5000);return}
-    TLSLive.share();
+  sorry:e=>e.mixed?'Timeline Studio was updated while this page was open. Reload the page, then try again.':'Could not load live editing. Check your connection, then reload the page.',
+  shut(){const d=document.getElementById('share-dropdown');if(d)d.classList.add('hidden')},
+  async share(ai){
+    try{await this.load()}catch(e){App.toast(this.sorry(e),'error',15000,'Reload',()=>location.reload());return}
+    TLSLive[ai?'ai':'share']();
   },
+  ai(){return this.share(true)},
 };
 
 /* ── Anonymous active-user count (v0.49.1; site + version since v0.49.2) ─

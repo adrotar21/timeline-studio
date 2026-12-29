@@ -52,7 +52,7 @@
  * create in bulk, limited in number, removed when unused, and served only to the
  * app's own addresses. See LIMITS below and README.md.
  */
-import { DurableObject } from 'cloudflare:workers';
+import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 
 export const LIMITS = {
   // Size. A 50-item timeline is about 10 KB here, 300 items about 60 KB, 1,000 items about 190 KB.
@@ -190,6 +190,34 @@ export default {
   },
 };
 
+/* The door for the AI connector (../worker-ai). Only another Worker of the same Cloudflare account that is bound to
+   this entry can call it; it has no public address, so nobody else can use it or pretend to be the connector.
+   It does one thing: open a timeline with the key of its link, like a browser. It can't make, end or rekey one.
+   The connector serves many people from one place, so it gets a limit of its own instead of sharing the one for a
+   single address, and people who edit in a browser never run into it. */
+export class Connector extends WorkerEntrypoint {
+  async fetch(request) {
+    const m = new URL(request.url).pathname.match(/^\/v1\/room\/([^/]+)$/);
+    if (!m || !ROOM_RE.test(m[1])) return new Response(null, { status: 404 });
+    if (request.method !== 'GET' || request.headers.get('Upgrade') !== 'websocket') return new Response(null, { status: 405 });
+    if (this.env.PAUSED === '1') return refuseSocket(4031, 'off');
+    try {
+      if (this.env.AI_LIMITER && !(await this.env.AI_LIMITER.limit({ key: 'ai' })).success) return refuseSocket(4029, 'busy');
+      return await openRoom(request, this.env, m[1]);
+    } catch (e) { return refuseSocket(4031, pauseReason(e)); }
+  }
+}
+
+async function openRoom(request, env, room) {
+  const protos = (request.headers.get('Sec-WebSocket-Protocol') || '').split(',').map((s) => s.trim());
+  const token = (protos.find((p) => p.startsWith('a.')) || '').slice(2);
+  const owner = (protos.find((p) => p.startsWith('o.')) || '').slice(2);
+  if (!protos.includes(PROTO) || !TOKEN_RE.test(token)) return refuseSocket(4003, 'bad link');
+  const pass = { Upgrade: 'websocket', 'X-Auth': await sha256(token) };
+  if (TOKEN_RE.test(owner)) pass['X-Owner'] = await sha256(owner);
+  return await env.ROOMS.get(env.ROOMS.idFromName(room)).fetch(new Request('https://room/ws', { headers: pass }));
+}
+
 async function route(request, env, room, headers, isSocket) {
   // Per-IP limits. The IP is used for this check only and is never stored.
   // Generous on purpose: a whole office can share one address.
@@ -199,17 +227,8 @@ async function route(request, env, room, headers, isSocket) {
     const { success } = await limiter.limit({ key: ip });
     if (!success) return isSocket ? refuseSocket(4029, 'busy') : new Response(null, { status: 429, headers });
   }
+  if (isSocket) return await openRoom(request, env, room);
   const stub = env.ROOMS.get(env.ROOMS.idFromName(room));
-
-  if (isSocket) {
-    const protos = (request.headers.get('Sec-WebSocket-Protocol') || '').split(',').map((s) => s.trim());
-    const token = (protos.find((p) => p.startsWith('a.')) || '').slice(2);
-    const owner = (protos.find((p) => p.startsWith('o.')) || '').slice(2);
-    if (!protos.includes(PROTO) || !TOKEN_RE.test(token)) return refuseSocket(4003, 'bad link');
-    const pass = { Upgrade: 'websocket', 'X-Auth': await sha256(token) };
-    if (TOKEN_RE.test(owner)) pass['X-Owner'] = await sha256(owner);
-    return await stub.fetch(new Request('https://room/ws', { headers: pass }));
-  }
   if (request.method === 'POST') {
     // Body: u16 header length, JSON header {auth, admin, view} (all hashes), then the encrypted first copy
     const body = await readCapped(request, LIMITS.MAX_FIRST + 1024);

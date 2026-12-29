@@ -2,7 +2,7 @@
 
 **Timeline Studio** is designed so that your project files never leave your computer. This isn't a policy decision — it's how the app is built.
 
-There is one exception, and only if you choose it: **File > Edit together** on [app.timelinestudio.io](https://app.timelinestudio.io) puts an encrypted copy of that one timeline on a server, so that a team can work on it together. The server can't read it. See [Editing together](#editing-together-live-timelines). The GitHub Pages copy (`adrotar21.github.io`) and downloaded copies don't have this option at all: there, no server ever receives a timeline in any form.
+There is one exception, and only if you choose it: **File > Edit together** on [app.timelinestudio.io](https://app.timelinestudio.io) puts an encrypted copy of that one timeline on a server, so that a team can work on it together. The server can't read it. See [Editing together](#editing-together-live-timelines). If you then give that timeline's link to an AI, the AI and its company can read it: see [Working with an AI](#working-with-an-ai). The GitHub Pages copy (`adrotar21.github.io`) and downloaded copies don't have this option at all: there, no server ever receives a timeline in any form.
 
 Everywhere else, no server receives your projects, and there is no mechanism for your project data to be collected, even accidentally. The hosted app does send one anonymous random ID and its version number once a day so we can count how many people use it — see [Anonymous usage count](#anonymous-usage-count) below.
 
@@ -61,6 +61,20 @@ Everything above is about working on your own, which is how the app always start
 - **Where:** a small Cloudflare Worker ([source](../worker-live/live-worker.js)), separate from the usage counter. Like any web server, it sees your IP address for the moment of a connection; it uses it to limit misuse and doesn't store it.
 
 **File > Send a copy** still puts the whole timeline inside the link itself and involves no server.
+
+---
+
+## Working with an AI
+
+**✨ AI** in the top bar is also something you choose, and only works on a live timeline. Nothing goes to an AI unless you paste the link of that timeline into its chat.
+
+- **Who can read it then:** the AI, and the company that runs it (Anthropic, OpenAI or xAI, for example). They get the whole timeline, not just one lane. What they keep is up to their own privacy policy and your settings there.
+- **The Timeline Studio connector** fetches the timeline for the AI. The key is in the link you gave the AI, so the connector can read the timeline while it answers, usually for less than a second. It keeps no copy, no link and no log. This is the one place where a Timeline Studio server sees a timeline it can read.
+- **What an AI can do:** read, and leave suggestions. Nothing changes until someone who can edit accepts a suggestion. The edit link itself allows editing, so treat a chat that contains it like the link.
+- **How to stop:** choose **Share > Replace links**. The link in the AI's chat no longer opens the timeline. What the AI has already read stays with the company that runs it.
+- **At work:** check that you may give the timeline to that AI before you paste the link.
+
+The connector ([source](../worker-ai/release.js)) runs on Cloudflare at `ai.timelinestudio.io`. Like any web server it sees the address of whoever calls it, which here is the AI company's. It uses it to limit misuse and doesn't store it.
 
 ---
 

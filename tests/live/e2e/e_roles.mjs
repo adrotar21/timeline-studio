@@ -11,7 +11,7 @@ run('roles',8208,{
  'three links; only the address part before # goes out':async X=>{const[a,l]=await start(X);
   X.assert(/#live=[\w-]{22},[\w-]{43}$/.test(l.edit)&&/#view=[\w-]{22},[\w-]{43}$/.test(l.view)&&/#own=[\w-]{22},[\w-]{43}\.[\w-]{43}$/.test(l.owner),'shapes');
   const k=s=>s.split(',')[1].split('.');X.assert(k(l.edit)[0]!==k(l.view)[0]&&k(l.owner)[0]===k(l.edit)[0],'view key is its own');X.assert(!(await a.url()).includes(k(l.owner)[1]),'owner secret not in the address');
-  X.assert(await ev(a,()=>document.documentElement.classList.contains('lv-on')&&document.querySelector('#lv-pill').innerText==='LIVE'),'looks live');X.assert(!a.reqs.some(r=>/#|own|view=/.test(r)),'nothing secret requested')},
+  X.assert(await ev(a,()=>document.documentElement.classList.contains('lv-on')&&document.querySelector('#lv-pill').classList.contains('hidden')&&document.querySelector('#lv-share').innerText.trim()==='Share'&&document.querySelector('#lv-share').dataset.s==='live'),'looks live');X.assert(!a.reqs.some(r=>/#|own|view=/.test(r)),'nothing secret requested')},
  'view-only: sees every change, can change nothing':async X=>{const[a,l]=await start(X),b=await join(X,l.edit),v=await join(X,l.view),v2=await join(X,l.view);
   X.assert(await ev(v,()=>TLSLive._L.view&&document.querySelector('#lv-pill').innerText.includes('VIEW ONLY')),'label');
   await set(a,T,{name:'From A'});await until(()=>ev(v,()=>App.gi('m_budget').name==='From A'),5000,'arrives');await same([a,b,v]);

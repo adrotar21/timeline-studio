@@ -7,7 +7,10 @@ with it. It cannot read timelines, names or cursors: see the comment at the top 
 
 - Worker: `timeline-studio-live` → `https://timeline-studio-live.adamjdrotar.workers.dev`
 - Durable Object class `LiveRoom` (SQLite storage), binding `ROOMS`, migration tag `v1`
-- Rate limit bindings: `CREATE_LIMITER` (10 a minute per address), `JOIN_LIMITER` (120 a minute per address)
+- Rate limit bindings: `CREATE_LIMITER` (10 a minute per address), `JOIN_LIMITER` (120 a minute per address),
+  `AI_LIMITER` (600 a minute for the AI connector as a whole)
+- A second entry, `Connector`, for the AI connector (`../worker-ai`). It has no public address: only a Worker of the
+  same account that is bound to it can call it, and it can only open a timeline with the key of its link
 - Keep Workers Logs and Logpush **off**
 
 ## What stops it being used as free storage
@@ -81,5 +84,9 @@ simple = { limit = 10, period = 60 }
 name = "JOIN_LIMITER"
 namespace_id = "7302"
 simple = { limit = 120, period = 60 }
+[[ratelimits]]
+name = "AI_LIMITER"
+namespace_id = "7303"
+simple = { limit = 600, period = 60 }
 ```
 Tests: `node tests/live/test_live_core.js`, and `tests/live/e2e/` for whole-browser runs.

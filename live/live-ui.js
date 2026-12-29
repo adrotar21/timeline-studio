@@ -142,6 +142,7 @@ function onSynced(first){
     if(L.conn.recovered)App.toast('Changes you made here while offline have been added','info',5000);
     L.poll=setInterval(()=>{if(document.visibilityState==='visible')pushNow('me')},1500);setInterval(status,30000);
     if(L.own&&ls.get('tls3_live_fresh','')===L.room)linkDialog('new');
+    if(window.TLSLiveAI&&LiveLoader.aiOn())TLSLiveAI.start(L,{el,btn,dialog,closeDialog,myId,pushNow,editLink,copyText,ago,niceVal,dayToX,metrics,ro,ls,personFor});
   }else pullSoon();
   here(true);showPeople();
 }
@@ -308,7 +309,7 @@ function hookApp(){
   document.addEventListener('mouseleave',()=>{L.cur=null;here()});
   App.$.tl_body_scroll.addEventListener('scroll',()=>drawCursors(true));
   App.$.data_table_wrap&&App.$.data_table_wrap.addEventListener('scroll',()=>drawCursors(true),true);
-  addEventListener('resize',()=>drawCursors(true));
+  addEventListener('resize',()=>{drawCursors(true);if($('lv-who')&&L.cap!==roomFor())showPeople()});
   addEventListener('beforeunload',e=>{if(L.conn&&L.conn.pending){e.preventDefault();e.returnValue=''}});
   addEventListener('pagehide',()=>{pushNow('me');if(L.conn&&!L.view)L.conn.flush()});
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){pushNow('me');if(L.conn&&!L.view){L.conn.flush();if(L.feed)L.feed.flush().then(()=>L.conn.flush())}L.cur=null}here(true)});
@@ -382,7 +383,9 @@ function status(){
   if(e.textContent!==t){[...e.childNodes].forEach(n=>{if(n.nodeType===3)n.remove()});e.append(t)}
   if(e.className!==cls)e.className=cls;
   if(App.$.project_name_display)App.$.project_name_display.dataset.tooltip=L.look?'An earlier version of this live timeline':(ro()?'Live timeline, view only':'Live timeline. Double-click to rename it for everyone')+(l?'<br>Last change by '+U.esc(who):'');
-  const b=$('lv-pill');if(b){b.dataset.s=s;b.lastChild.textContent=L.look?'EARLIER VERSION':s==='ended'?(L.why==='replaced'?'OLD LINK':L.why==='toobig'?'STOPPED':'ENDED'):s==='offline'?'OFFLINE':L.view?'LIVE · VIEW ONLY':'LIVE'}
+  /* The label is for what is out of the ordinary. That it is live shows on the Share button and in the bar's color. */
+  const b=$('lv-pill');if(b){b.dataset.s=s;const x=L.look?'EARLIER VERSION':s==='ended'?(L.why==='replaced'?'OLD LINK':L.why==='toobig'?'STOPPED':'ENDED'):s==='offline'?'OFFLINE':L.view?'VIEW ONLY':'';b.lastChild.textContent=x;b.classList.toggle('hidden',!x)}
+  L.sState=s;shareButton();
   const h=document.documentElement.classList;h.toggle('lv-on',L.on&&s!=='ended');h.toggle('lv-ro',ro());h.toggle('lv-look',!!L.look);
 }
 function onBroken(why){
@@ -405,7 +408,7 @@ function onBroken(why){
   if(why==='missing'||why==='ended')forgetRoom(true);else if(why==='replaced')forgetRoom();
   if(L.look)leaveLook();
   if(L.started){
-    closeDialog();L.peers.clear();L.watch.clear();showPeople();drawCursors(true);decorate();const o=$('lv-pause');if(o)o.remove();
+    if(L.ai)L.ai.end();closeDialog();L.peers.clear();L.watch.clear();showPeople();drawCursors(true);decorate();const o=$('lv-pause');if(o)o.remove();
     let b=$('lv-bar');if(b)b.remove();b=el('div','lv-bar');b.id='lv-bar';
     b.append(el('b','',t[0]+'. '),el('span','',why==='ended'?'What you see is still here until you close this tab.':t[1]+(why==='replaced'?' What you see is still here until you close this tab.':'')),btn('btn btn-primary','Save a copy',saveCopy),btn('btn btn-secondary','My own timelines',goSolo));
     $('main-content').before(b);status();
@@ -456,10 +459,12 @@ function buildBar(){
   const t=el('div','lv-top');t.id='lv-top';
   const who=el('div','lv-who');who.id='lv-who';
   const chip=btn('lv-chip','',e=>{e.stopPropagation();namePop(chip)});chip.id='lv-chip';
-  const s=btn('lv-share','Share',e=>{e.stopPropagation();linkDialog()});s.id='lv-share';s.dataset.tooltip='Links and people for this live timeline';
-  const pl=btn('lv-pill','',e=>{e.stopPropagation();if(L.look)return;linkDialog()});pl.id='lv-pill';pl.append(el('i'),el('span','','LIVE'));pl.dataset.tooltip='Live: everyone with the link sees this same version, and changes show up as they happen.<br>Click for links and people';
+  const s=btn('lv-share','',e=>{e.stopPropagation();linkDialog()});s.id='lv-share';s.append(el('i'),el('span','','Share'));
+  const pl=btn('lv-pill hidden','',e=>{e.stopPropagation();if(L.look)return;linkDialog()});pl.id='lv-pill';pl.append(el('i'),el('span'));pl.dataset.tooltip='Live: everyone with the link sees this same version, and changes show up as they happen.<br>Click for links and people';
   $('project-name-display').before(pl);
-  t.append(who,chip,s,el('div','toolbar-separator'));
+  const ai=$('btn-ai'),sg=$('share-group');   // the bar has its own Share here; the AI button moves in beside it
+  const you=el('div','lv-you');you.append(chip);t.append(who,you);if(ai){ai.classList.toggle('hidden',L.view||!LiveLoader.aiOn());t.append(ai)}t.append(s);
+  if(sg)sg.classList.add('hidden');
   const r=document.querySelector('.toolbar-right');r.insertBefore(t,r.firstChild);
   const v=$('view-dropdown');
   if(v&&!$('lv-view')){
@@ -471,14 +476,34 @@ function buildBar(){
 }
 function showChip(){
   const c=$('lv-chip');if(!c)return;c.textContent='';
-  const d=el('i');d.style.background=L.me.color;c.append(d,el('span','',L.me.name));
-  if(!L.me.set&&!L.me.seen){c.append(el('em','','edit your name'));c.classList.add('lv-pulse')}else c.classList.remove('lv-pulse');
-  c.dataset.tooltip=L.me.set?'Your name and color, as others see them':'Others see you as '+U.esc(L.me.name)+'. Click to use your own name';
+  const d=el('i','',initials(L.me.name)),fresh=!L.me.set&&!L.me.seen;d.style.background=L.me.color;c.append(d,el('span','',L.me.name));
+  if(!L.me.set){const m=el('em');m.innerHTML='<svg width="8" height="8" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z" fill="currentColor"/></svg>';c.append(m)}
+  c.classList.toggle('lv-pulse',fresh);c.setAttribute('aria-label','You: '+L.me.name+'. Change your name or color');
+  nameHint(fresh&&!L.noHint);
+  c.dataset.tooltip=L.me.set?'You: '+U.esc(L.me.name)+'. Click to change your name or color':'Others see you as '+U.esc(L.me.name)+'. Click to use your own name';
 }
+/* First time on a live timeline: say which name the others see. It hangs under the bar, so it takes no room in it. */
+function nameHint(on){
+  let h=$('lv-hint');if(!on){if(h)h.remove();return}
+  if(!h){h=el('div','lv-hint');h.id='lv-hint';h.setAttribute('role','note');$('lv-chip').after(h)}
+  h.textContent='';const s=el('span','','Others see you as ');s.append(el('b','',L.me.name));
+  const x=btn('','×',()=>{L.noHint=true;nameHint(false)});x.setAttribute('aria-label','Dismiss');
+  h.append(s,btn('','Add your name',e=>{e.stopPropagation();namePop($('lv-chip'))}),x);
+}
+function shareButton(){
+  const s=$('lv-share');if(!s)return;const n=others().length+(L.view?0:1),st=L.sState;s.dataset.s=st||'';
+  let b=s.querySelector('b');const many=n>1&&st!=='offline'&&st!=='ended';
+  if(many&&!b){b=el('b');s.append(b)}if(!many&&b)b.remove();else if(b)b.textContent=n;
+  const t=st==='offline'?'Not connected right now':st==='ended'?'':n===0?'Live. Nobody is editing right now':n===1?(L.view?'Live. 1 person is editing':'Live. You are the only one here'):'Live. '+n+' people are editing'+(L.view?'':', you included');
+  s.dataset.tooltip=(t?t+'.<br>':'')+'Click for links and people';s.setAttribute('aria-label','Share'+(t?'. '+t:''));
+}
+/* How many other people fit in the bar as circles */
+const roomFor=()=>innerWidth<1000?1:innerWidth<1300?2:4;
 function showPeople(){
-  const w=$('lv-who');if(!w)return;w.textContent='';const l=others();
-  for(const p of l.slice(0,4)){const a=btn('lv-av',initials(p.n),()=>goTo(p));a.style.background=p.c;a.dataset.tooltip=U.esc(p.n)+' is here. Click to go to their cursor';w.append(a)}
-  if(l.length>4){const m=btn('lv-av lv-more','+'+(l.length-4),()=>linkDialog());w.append(m)}
+  shareButton();
+  const w=$('lv-who');if(!w)return;w.textContent='';const l=others(),cap=L.cap=roomFor();
+  for(const p of l.slice(0,cap)){const a=btn('lv-av',initials(p.n),()=>goTo(p));a.style.background=p.c;a.dataset.tooltip=U.esc(p.n)+' is here. Click to go to their cursor';w.append(a)}
+  if(l.length>cap){const m=btn('lv-av lv-more','+'+(l.length-cap),()=>linkDialog());w.append(m)}
   const v=watchers();if(v.length){const e=btn('lv-eye','👁 '+v.length,()=>linkDialog());e.dataset.tooltip=U.esc(v.slice(0,8).map(p=>p.n).join(', '))+(v.length>8?' and '+(v.length-8)+' more':'')+(v.length===1?' is':' are')+' looking, view only';w.append(e)}
 }
 function goTo(p){
@@ -551,6 +576,13 @@ function setOwner(l,s,id){
   for(const x of subs)if(x.ownerId&&x.ownerId===l.ownerId)delete x.ownerId;
   App.sched();
 }
+/* Someone by name: a person already known here, or a new one who hasn't joined yet */
+function personFor(n){
+  if(n.toLowerCase()===L.me.name.toLowerCase()&&L.me.name)return myId();
+  const hit=Object.entries(App.proj.people||{}).find(([,x])=>x.name.toLowerCase()===n.toLowerCase());if(hit)return hit[0];
+  const id='p_'+LiveCrypto.token(9),used=new Set(Object.values(App.proj.people||{}).map(x=>x.color).concat(L.me.color,others().map(o=>o.c))),free=COLORS_L.filter(c=>!used.has(c[1]));
+  setPerson(id,{name:n.slice(0,40),color:pick(free.length?free:COLORS_L)[1],ph:true});return id;
+}
 function ownerPop(anchor,l,s){
   const p=pop(anchor,'lv-own-pop'),cur=s?s.ownerId||'':l.ownerId||'';
   App.hideTT();
@@ -564,8 +596,7 @@ function ownerPop(anchor,l,s){
   if(s){const lo=l.ownerId&&person(l.ownerId);add('',{name:lo?'Same as the lane ('+lo.name+')':'No separate owner'})}else add('',{name:'No owner'});
   const f=el('input','form-input');f.maxLength=40;f.placeholder='Someone else: type a name, press Enter';
   f.onkeydown=e=>{if(e.key!=='Enter')return;const n=f.value.trim().replace(/\s+/g,' ');if(!n)return;
-    const hit=Object.entries(App.proj.people||{}).find(([,x])=>x.name.toLowerCase()===n.toLowerCase());let id=hit&&hit[0];
-    if(!id){id='p_'+LiveCrypto.token(9);const used=new Set(Object.values(App.proj.people||{}).map(x=>x.color).concat(L.me.color,others().map(o=>o.c)));const free=COLORS_L.filter(c=>!used.has(c[1]));setPerson(id,{name:n.slice(0,40),color:pick(free.length?free:COLORS_L)[1],ph:true})}
+    const id=personFor(n);
     setOwner(l,s,id);closePop()};
   p.append(f,el('div','lv-note','A label only: anyone with the link can still edit this lane.'));
   p.place();
@@ -589,6 +620,7 @@ function decorate(){
     put(subs?lab.querySelector('.sl-lbl-main'):lab,o.main,null,subs?'lv-om':'lv-ol');
     if(subs)(l.subSwimlanes||[]).forEach((s,i)=>{const h=subs.querySelector('.sl-sub-lbl[data-ss-id="'+CSS.escape(s.id)+'"]');if(h)put(h,o.subs[i],s,'lv-os')});
   }
+  if(L.ai)L.ai.draw();
   App.$.tl_body.querySelectorAll('.lv-sel').forEach(n=>n.remove());
   if(L.prefs.cursors&&!App._presMode&&!L.look)for(const p of others())p.sel.forEach((id,i)=>{
     const it=App.$.tl_body.querySelector('.tl-item[data-iid="'+CSS.escape(id)+'"]');if(!it)return;
@@ -663,17 +695,28 @@ function dialog(title){
 const closeDialog=()=>{const m=$('lv-modal');if(m)m.remove()};
 const when=t=>{const d=new Date(t),n=new Date();const time=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});return d.toDateString()===n.toDateString()?'Today, '+time:d.toLocaleDateString([],{month:'short',day:'numeric',...(d.getFullYear()!==n.getFullYear()?{year:'numeric'}:{})})+', '+time};
 
-function share(){
+/* The AI button in the top bar: the suggestions in a live timeline, otherwise how to get one */
+function ai(){
+  if(!L.on){share(true);return}
+  if(L.ai)L.ai.toggle();else App.toast(L.why?'This link doesn\'t open a live timeline, so there is nothing for an AI to work on here.':'The timeline is still opening. Try again in a moment.','info',4000);
+}
+function share(forAI){
   if(L.on){linkDialog();return}
-  const{m,b,f}=dialog('Edit together');
+  const{m,b,f}=dialog(forAI?'Work with an AI':'Edit together');
+  if(forAI){
+    b.append(el('p','','Claude, Codex, ChatGPT or Grok can update this timeline from a Slack thread, a document or your mail. It only suggests. Nothing changes until you accept it.'));
+    const o=el('ol','lv-steps');for(const[t,x]of[['Make a live version.','That gives the AI a link to work with.'],['Connect your AI.','Once, with a button or an address to paste.'],['Ask in its chat.','Then accept or skip each change here.']]){const i=el('li');i.append(el('b','',t),' '+x);o.append(i)}
+    b.append(o,el('div','lv-h lv-h3','About the live version'));
+  }
   const p=el('p');p.append('This makes a live version of ',el('b','',App.proj.name||'this timeline'),' for the team to work from. Everyone with the link sees the same thing and can edit it, together or at different times.');
   const u=el('ul');for(const t of['You get one link for people who can edit and another for people who can only look.','The version you have open now stays on this computer as it is, not connected to the live one.','It is encrypted before it leaves this computer. The key is in the links, so the server can\'t read your timeline, but anyone who has a link can.','It stays for a year after anyone last opened it (90 days if nobody comes back after the first day). Earlier versions are kept, and you can save a copy at any time.'])u.append(el('li','',t));
-  b.append(p,u);
+  if(forAI)u.append(el('li','','An AI you give the link to can read the whole timeline, and so can the company that runs it. The Timeline Studio connector reads it while it answers, and keeps nothing.'));else b.append(p);
+  b.append(u);
   const err=el('div','lv-err');b.append(err);
-  const go=btn('btn btn-primary','Make it live',async()=>{
+  const go=btn('btn btn-primary',forAI?'Make it live and continue':'Make it live',async()=>{
     go.disabled=true;m.busy=true;go.textContent='Encrypting and sharing…';err.textContent='';
-    try{await create();closeDialog();linkDialog(true)}
-    catch(e){m.busy=false;go.disabled=false;go.textContent='Try again';L.on=false;
+    try{L.aiFirst=!!forAI;await create();closeDialog();if(!forAI)linkDialog(true)}
+    catch(e){L.aiFirst=false;m.busy=false;go.disabled=false;go.textContent='Try again';L.on=false;
       err.textContent=e.status===413||e.tooBig?'This timeline is too large to share live. Send a copy or the .tlproj file instead.':e.status===429?'Too many new shared timelines from this network. Try again in a minute, or tomorrow if it keeps happening.':e.status===507||e.status===423?pauseText(e.status===507?'limit':'off').join('. ')+' Nothing has changed in your own timeline.':e.status===503?'Today\'s limit for new shared timelines has been reached. Existing ones still work. Please try again tomorrow.':'Couldn\'t reach the sharing service. Check your connection, or whether your network blocks it. Your own timeline works as usual.'}
   });
   f.append(btn('btn btn-secondary','Cancel',closeDialog),go);go.focus();
@@ -722,6 +765,7 @@ function linkDialog(fresh){
   }else if(!L.view&&by)b.append(el('div','lv-note','Made by '+by+', who can also replace the links or end sharing.'));
   if(L.until)b.append(el('div','lv-note','Kept until '+longDate(L.until)+(L.until-Date.now()<100*864e5?'. Once it has been opened on a second day, that becomes a year after the last visit.':'. The date moves on whenever someone opens the timeline.')));
   const more=el('div','lv-more-row');
+  if(L.ai)more.append(btn('lv-text','✨ Work with an AI',()=>L.ai.connect()));
   if(!L.view)more.append(btn('lv-text','Changes and earlier versions',histDialog));
   more.append(btn('lv-text','Save a copy',()=>{closeDialog();saveCopy()}),btn('lv-text','Send a copy instead',()=>{closeDialog();App.shareProject()}));
   b.append(more);f.append(btn('btn btn-secondary','Done',closeDialog));if(fresh)b.querySelector('.lv-link .btn').focus();
@@ -763,7 +807,7 @@ function endDialog(){
 }
 
 /* ── Changes and earlier versions ────────────────────────────────────── */
-const niceVal=v=>{if(v==='')return'none';if(/^\d{4}-\d\d-\d\d$/.test(v))return U.fmt(v,+v.slice(0,4)===new Date().getFullYear()?'MMM D':'MMM D, YYYY');return v.length>60?v.slice(0,58)+'…':v};
+const niceVal=v=>{if(v==null)return'';if(v==='')return'none';if(/^\d{4}-\d\d-\d\d$/.test(v))return U.fmt(v,+v.slice(0,4)===new Date().getFullYear()?'MMM D':'MMM D, YYYY');return v.length>60?v.slice(0,58)+'…':v};
 /* One change as a sentence. Everything goes in as text, never as HTML. */
 function sentence(e,who){
   const s=el('span','lv-say'),name=e.c==='meta'?'the timeline':e.x||'an unnamed '+({items:'item',lanes:'swimlane',subs:'sub-lane'}[e.c]);
@@ -788,7 +832,7 @@ function histDialog(){
   pushNow('me');
   L.feed.read().then(l=>{
     feed.textContent='';if(!l.length)feed.append(el('div','lv-note','None yet. Changes made from now on show up here.'));
-    for(const e of l){const r=el('div','lv-item lv-chg');r.append(sentence(e,e.u===myId()?'You':e.n),el('em','',ago(e.t)));feed.append(r)}
+    for(const e of l){const r=el('div','lv-item lv-chg');r.append(sentence(e,e.u===myId()?'You':e.n));if(e.v)r.firstChild.append(' (suggested by '+e.v+')');r.append(el('em','',ago(e.t)));feed.append(r)}
   });
   L.conn.versions().then(l=>{
     vers.textContent='';if(!l.length)vers.append(el('div','lv-note','None yet. The first one appears after about an hour of use.'));
@@ -842,5 +886,12 @@ function restore(m,at){
   App.sched();
 }
 
-window.TLSLive={open,share,_L:L,_test:{pushNow,pullNow,ownersShown,spot,initials,deny,versionModel,enterLook,leaveLook,restore,links:()=>({edit:editLink(),view:viewLink(),owner:L.own?ownerLink():''})}};
+/* A page opened before an update loads these files later. If its own part is older, it has to be reloaded first. */
+const BUILD='2026-12-29a';
+const fresh=f=>(...a)=>{
+  if(typeof LiveLoader==='undefined'||LiveLoader.BUILD===BUILD)return f(...a);
+  if(f===open){try{if(!sessionStorage.getItem('tls3_reloaded')){sessionStorage.setItem('tls3_reloaded','1');location.reload();return}}catch(e){}}
+  App.toast('Timeline Studio was updated while this page was open. Reload the page, then try again.','info',15000,'Reload',()=>location.reload());
+};
+window.TLSLive={BUILD,open:fresh(open),share:fresh(()=>share()),ai:fresh(ai),_L:L,_test:{pushNow,pullNow,ownersShown,spot,initials,deny,versionModel,enterLook,leaveLook,restore,links:()=>({edit:editLink(),view:viewLink(),owner:L.own?ownerLink():''})}};
 })();
