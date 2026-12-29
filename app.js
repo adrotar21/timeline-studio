@@ -226,7 +226,7 @@ const App={
   _tierConfig:null,_resolvedTier:'free',
   proj:newProj(),sel:[],slSel:[],_slSelManual:[],undoStack:[],redoStack:[],
   view:'timeline',panelCollapsed:false,panelLocked:false,editItem:null,
-  _panelHintCooldown:0,_wasExpandedBeforeDataView:false,_lockPillHintCD:0,_hidePillHintCD:0,_pillHoverTimer:null,
+  _panelHintCooldown:0,_wasExpandedBeforeDataView:false,_lockPillHintCD:0,_hidePillHintCD:0,
   _hasFS:!!window.showSaveFilePicker,
   _dirty:false,_dataDirty:false,_raf:null,_unsaved:false,_shareMode:false,_fileHintShown:false,_storedHandle:null,
   _sortCol:null,_sortDir:'asc',
@@ -1781,6 +1781,7 @@ const App={
     /* FP split button: grey out main icon when sel!==1 (unless staged/painting) */
     const fpBtn=document.getElementById('btn-fp');
     if(fpBtn)fpBtn.classList.toggle('fp-disabled',this.sel.length!==1&&!this._fpMode&&!this._fpStaged);
+    this._showFP();
     this._syncFPPopoverState();
     this._updateFileIndicator();
   },
@@ -2528,8 +2529,6 @@ const App={
     if(this.$.pill_group){
       const pg=this.$.pill_group;
       pg.addEventListener('click',e=>{const btn=e.target.closest('.pill-x');if(!btn)return;const p=btn.dataset.pill;if(p==='lock'){this.proj.locked=false;this.proj.lockH=false;this.proj.lockV=false;this.sched();this.autoSave();this.toast('Unlocked')}else if(p==='hide'){this.proj.hideMode=false;this.sched();this.toast('Showing all')}else if(p==='auto'){this.toggleSchedulingMode()}else if(p==='fp'){this.deactivateFP()}else if(p==='cp'){this.toggleCritPath()}else if(p==='sel'){this.sel=[];this.closePanel();this.sched()}});
-      pg.addEventListener('mouseenter',()=>{clearTimeout(this._pillHoverTimer);pg.classList.add('pill-hover')});
-      pg.addEventListener('mouseleave',()=>{this._pillHoverTimer=setTimeout(()=>pg.classList.remove('pill-hover'),200)});
     }
     this.$.ts_sel.onchange=e=>{this.snap();const prev=this.proj.timescale;this.proj.timescale=e.target.value;if(e.target.value==='days'){const days=U.days(this.proj.timelineStart,this.proj.timelineEnd);if(days>365)this.toast('Days scale works best for timelines under 6 months','info')}if(prev!==e.target.value)this.smartZoomForScale(e.target.value);else this.sched()};
     this.$.hl_sel.onchange=e=>{this.snap();this.proj.headerLayers=+e.target.value;this.sched()};
@@ -3653,8 +3652,14 @@ const App={
   _saveFPProps(props){
     try{localStorage.setItem('tls3_fpProps',JSON.stringify(props))}catch(e){}
   },
+  /* The button is in the top bar only while it can do something: one item selected, or painting under way */
+  _showFP(on){
+    const b=document.getElementById('fp-split'),pop=document.getElementById('fp-popover');
+    if(b)b.classList.toggle('hidden',!(on||this.sel.length===1||this._fpMode||this._fpStaged||(pop&&!pop.classList.contains('hidden'))));
+  },
   _showFPPopover(){
     const pop=document.getElementById('fp-popover');if(!pop)return;
+    this._showFP(true);
     const sel=this._getFPSelectedProps();
     pop.querySelectorAll('[data-fp]').forEach(cb=>{cb.checked=sel.includes(cb.dataset.fp)});
     pop.classList.remove('hidden');
@@ -3666,6 +3671,7 @@ const App={
   _hideFPPopover(){
     const pop=document.getElementById('fp-popover');if(pop)pop.classList.add('hidden');
     const ddBtn=document.getElementById('btn-fp-dd');if(ddBtn)ddBtn.classList.remove('fp-dd-open');
+    this._showFP();
   },
   _syncFPPopoverState(){
     const pop=document.getElementById('fp-popover');if(!pop||pop.classList.contains('hidden'))return;
@@ -7478,7 +7484,7 @@ const App={
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">9. Swimlanes</strong><p>Click <strong>+ Lane</strong> to add. <strong>Double-click</strong> a lane label to edit its name, color, and sub-swimlanes. <strong>Collapse</strong> lanes with the ▼ button. Minimized lanes show ▶ to expand and 👁 to hide. Drag the resize handle between lane labels and the timeline grid to adjust label column width.</p></div>
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">10. Selection & Navigation</strong><p><strong>Ctrl+click</strong> for multi-select. <strong>Alt+drag</strong> or use <strong>Lasso Mode</strong> (toolbar) for area selection. <strong>Ctrl+A</strong> selects all items. <strong>Advanced Search</strong> with regex for complex queries.</p><p><strong>Pan Mode</strong> (Tools → ✋ Pan Mode) lets you click and drag to scroll the timeline in any direction — like the hand tool in Figma or Photoshop. You can also <strong>middle-mouse drag</strong> to pan at any time without toggling. Pan and Lasso modes are mutually exclusive. Press <strong>Escape</strong> to exit Pan Mode. Bind a key to <em>Toggle Pan Mode</em> in Settings → Shortcuts for quick access.</p></div>
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">11. Export & Share</strong><p>Use 📷 for screenshots (full or viewport). Export as SVG, PNG, CSV, or JSON from <strong>Settings → Export</strong>. <strong>Fit to Content</strong> auto-zooms to show everything. Enable the <strong>Watermark</strong> in Settings to add a "Last Updated" date stamp to your timeline — it appears on-screen and is included in all exports and screenshots. You can choose the position and optionally include the project owner.</p></div>
-    ${LiveLoader.available()?`<div style="margin-bottom:16px"><strong style="color:var(--acc)">12. Edit Together</strong><p><strong>Share → Edit together</strong> (also in the File menu) makes a live version that your team can open and edit at the same time. You get one link for people who can edit and one for people who can only look. Live timelines have a teal bar at the top and their own list in the File menu. Unlike everything else in the app, a live timeline is stored on a server, encrypted so that only people with a link can read it. Your own timelines stay in your browser.</p></div><div style="margin-bottom:16px"><strong style="color:var(--acc)">13. Work with an AI</strong><p><strong>✨ AI</strong> in the top bar connects Claude, Codex, ChatGPT or Grok to a live timeline. Ask it to update the timeline from messages or a document. It can only suggest: the button then says how many suggestions wait, and you accept or skip each one. An AI you give the link to can read the whole timeline, and so can the company that runs it.</p></div>`:''}
+    ${LiveLoader.available()?`<div style="margin-bottom:16px"><strong style="color:var(--acc)">12. Edit Together</strong><p><strong>Share → Edit together</strong> (also in the File menu) makes a live version that your team can open and edit at the same time. You get one link for people who can edit and one for people who can only look. Live timelines have a teal bar at the top and their own list in the File menu. The green dot on <strong>Share</strong> means that you are connected, and the number beside it is how many people are editing. The circle with your initials is you: click it to set your name. Unlike everything else in the app, a live timeline is stored on a server, encrypted so that only people with a link can read it. Your own timelines stay in your browser.</p></div><div style="margin-bottom:16px"><strong style="color:var(--acc)">13. Work with an AI</strong><p><strong>✨ AI</strong> in the top bar connects Claude, Codex, ChatGPT or Grok to a live timeline. Ask it to update the timeline from messages or a document. It can only suggest: the button then says how many suggestions wait, and you accept or skip each one. An AI you give the link to can read the whole timeline, and so can the company that runs it.</p></div>`:''}
     <h3 style="color:var(--tx1);margin:16px 0 12px;font-size:14px">⌨ Keyboard Shortcuts</h3>
     ${this._buildHelpShortcutTable()}
     <div style="font-size:10px;color:var(--tx3);margin-top:6px">Shortcuts marked with <span style="color:var(--acc);font-weight:700">*</span> have been customized from defaults. Manage shortcuts in <strong>Settings → Shortcuts</strong> (<kbd style="background:var(--bg2);padding:1px 4px;border-radius:3px;font-size:9px;font-family:var(--mono)">Ctrl+Shift+K</kbd>).</div>
@@ -8026,7 +8032,7 @@ document.addEventListener('DOMContentLoaded',()=>App.init());
 const LiveLoader={
   /* The same in every file of FILES (tests/live/test_live_build.js checks). Change it whenever one of them changes: a page
      that was open during an update then asks for a reload instead of mixing old and new parts. */
-  BUILD:'2026-12-28c',
+  BUILD:'2026-12-28d',
   HOSTS_LIVE:['app.timelinestudio.io'],
   FILES:['live/yjs.min.js','live/live-core.js','live/live-ui.js','ai/ai-core.js','live/live-ai.js'],
   _p:null,

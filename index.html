@@ -48,8 +48,7 @@
         </div>
       </div>
       <div class="toolbar-separator"></div>
-      <div class="ur-wrap"><button class="ur-half ur-undo" id="btn-undo" data-tooltip="Undo (Ctrl+Z)"><svg width="11" height="11" viewBox="0 0 24 24" fill="none"><path d="M3 7v6h6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><path d="M21 17a9 9 0 00-9-9 9 9 0 00-6.69 2.97L3 13" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></button><button class="ur-half ur-redo" id="btn-redo" data-tooltip="Redo (Ctrl+Y)"><svg width="11" height="11" viewBox="0 0 24 24" fill="none"><path d="M21 7v6h-6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><path d="M3 17a9 9 0 019-9 9 9 0 016.69 2.97L21 13" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></button></div>
-      <div class="fp-split" id="fp-split"><button class="toolbar-btn fp-main" id="btn-fp" data-tooltip="Format Painter — select 1 item, click to copy format"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><rect x="4" y="2" width="14" height="6" rx="1" stroke="currentColor" stroke-width="2"/><path d="M10 8v3a1 1 0 001 1h2a1 1 0 001-1V8" stroke="currentColor" stroke-width="2"/><path d="M12 12v3" stroke="currentColor" stroke-width="2"/><rect x="9" y="15" width="6" height="5" rx="1" stroke="currentColor" stroke-width="2"/></svg></button><button class="toolbar-btn fp-dd-tog" id="btn-fp-dd" data-tooltip="Format Painter options"><svg width="8" height="8" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button></div>
+      <div class="ur-wrap"><button class="ur-half ur-undo" id="btn-undo" aria-label="Undo" data-tooltip="Undo (Ctrl+Z)"><svg width="11" height="11" viewBox="0 0 24 24" fill="none"><path d="M3 7v6h6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><path d="M21 17a9 9 0 00-9-9 9 9 0 00-6.69 2.97L3 13" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></button><button class="ur-half ur-redo" id="btn-redo" aria-label="Redo" data-tooltip="Redo (Ctrl+Y)"><svg width="11" height="11" viewBox="0 0 24 24" fill="none"><path d="M21 7v6h-6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><path d="M3 17a9 9 0 019-9 9 9 0 016.69 2.97L21 13" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></button></div>
       <div class="toolbar-separator"></div>
       <!-- Add Item dropdown -->
       <div class="save-btn-group">
@@ -66,17 +65,11 @@
           <div class="save-dd-item" id="btn-add-import" data-tooltip="Paste or import items from spreadsheets"><span>📋</span> Import...</div>
         </div>
       </div>
+      <!-- Format Painter: only while an item is selected (updateStatus) -->
+      <div class="fp-split hidden" id="fp-split"><button class="toolbar-btn fp-main" id="btn-fp" data-tooltip="Format Painter: copy this item's look to others" aria-label="Format Painter"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><rect x="4" y="2" width="14" height="6" rx="1" stroke="currentColor" stroke-width="2"/><path d="M10 8v3a1 1 0 001 1h2a1 1 0 001-1V8" stroke="currentColor" stroke-width="2"/><path d="M12 12v3" stroke="currentColor" stroke-width="2"/><rect x="9" y="15" width="6" height="5" rx="1" stroke="currentColor" stroke-width="2"/></svg></button><button class="toolbar-btn fp-dd-tog" id="btn-fp-dd" data-tooltip="Format Painter options" aria-label="Format Painter options"><svg width="8" height="8" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button></div>
     </div>
     <div class="toolbar-center">
-      <div class="view-toggle"><button class="view-btn active" data-view="timeline">Timeline</button><button class="view-btn" data-view="data">Data</button><button class="view-btn" data-view="split">Split</button></div>
-      <div class="pill-group hidden" id="pill-group">
-        <div class="pill pill-lock hidden" id="pill-lock" data-tooltip="Timeline is locked — click ✕ to unlock"><span class="pill-icon">🔒</span><span class="pill-text">Locked</span><button class="pill-x" data-pill="lock">&times;</button></div>
-        <div class="pill pill-hide hidden" id="pill-hide" data-tooltip="Hidden items are concealed — click ✕ to show all"><span class="pill-icon">👁</span><span class="pill-count"></span><span class="pill-text">Hidden (<span class="pill-hide-ct">0</span>)</span><button class="pill-x" data-pill="hide">&times;</button></div>
-        <div class="pill pill-auto hidden" id="pill-auto" data-tooltip="Auto-Scheduled mode — click ✕ to switch to Manual"><span class="pill-icon">📐</span><span class="pill-text">Auto</span><button class="pill-x" data-pill="auto">&times;</button></div>
-        <div class="pill pill-fp hidden" id="pill-fp" data-tooltip="Format Painter active — click items to apply formatting"><span class="pill-icon">🖌</span><span class="pill-text">Paint</span><button class="pill-x" data-pill="fp">&times;</button></div>
-        <div class="pill pill-sel hidden" id="pill-sel" data-tooltip="Items selected — click ✕ to clear selection"><span class="pill-icon">✓</span><span class="pill-count"></span><span class="pill-text">Selected (<span class="pill-sel-ct">0</span>)</span><button class="pill-x" data-pill="sel">&times;</button></div>
-        <div class="pill pill-cp hidden" id="pill-cp" data-tooltip="Critical Path active — click ✕ to turn off"><span class="pill-icon">🔥</span><span class="pill-text">Crit Path</span><button class="pill-x" data-pill="cp">&times;</button></div>
-      </div>
+      <div class="view-toggle"><button class="view-btn active" data-view="timeline" aria-label="Timeline view"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6h9M8 12h11M5 18h7" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg><span>Timeline</span></button><button class="view-btn" data-view="data" aria-label="Data view"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="2"/><path d="M3 10h18M3 15h18M9 10v10" stroke="currentColor" stroke-width="2"/></svg><span>Data</span></button><button class="view-btn" data-view="split" aria-label="Split view"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="2"/><path d="M12 4v16" stroke="currentColor" stroke-width="2"/></svg><span>Split</span></button></div>
     </div>
     <div class="toolbar-right">
       <!-- AI and sharing: shown by LiveLoader.menu(), only where live timelines exist -->
@@ -194,7 +187,7 @@
         </div>
       </div>
       <div class="toolbar-separator"></div>
-      <button class="toolbar-btn" id="btn-settings" data-tooltip="Project Settings"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M12 15a3 3 0 100-6 3 3 0 000 6z" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z" stroke="currentColor" stroke-width="2"/></svg><span>Settings</span></button>
+      <button class="toolbar-btn" id="btn-settings" data-tooltip="Project Settings" aria-label="Project Settings"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M12 15a3 3 0 100-6 3 3 0 000 6z" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z" stroke="currentColor" stroke-width="2"/></svg></button>
     </div>
   </header>
   <div id="share-banner" class="share-banner hidden">
@@ -255,6 +248,15 @@
       <div class="panel-body" id="panel-body"></div>
     </aside>
     <div id="panel-tab" class="hidden" title="Click to expand Properties panel"><span class="panel-tab-icon" id="panel-tab-icon">‹</span><span class="panel-tab-text">Properties</span></div>
+  </div>
+  <!-- What is switched on or selected: a thin strip under the timeline, only when there is something to say -->
+  <div class="pill-group hidden" id="pill-group" role="status" aria-label="Modes and selection">
+    <div class="pill pill-lock hidden" id="pill-lock" data-tooltip="Timeline is locked — click ✕ to unlock"><span class="pill-icon">🔒</span><span class="pill-text">Locked</span><button class="pill-x" data-pill="lock" aria-label="Unlock">&times;</button></div>
+    <div class="pill pill-hide hidden" id="pill-hide" data-tooltip="Hidden items are concealed — click ✕ to show all"><span class="pill-icon">👁</span><span class="pill-count"></span><span class="pill-text">Hidden (<span class="pill-hide-ct">0</span>)</span><button class="pill-x" data-pill="hide" aria-label="Show hidden items">&times;</button></div>
+    <div class="pill pill-auto hidden" id="pill-auto" data-tooltip="Auto-Scheduled mode — click ✕ to switch to Manual"><span class="pill-icon">📐</span><span class="pill-text">Auto-scheduled</span><button class="pill-x" data-pill="auto" aria-label="Switch to Manual">&times;</button></div>
+    <div class="pill pill-fp hidden" id="pill-fp" data-tooltip="Format Painter active — click items to apply formatting"><span class="pill-icon">🖌</span><span class="pill-text">Painting format</span><button class="pill-x" data-pill="fp" aria-label="Stop painting">&times;</button></div>
+    <div class="pill pill-sel hidden" id="pill-sel" data-tooltip="Items selected — click ✕ to clear selection"><span class="pill-icon">✓</span><span class="pill-count"></span><span class="pill-text">Selected (<span class="pill-sel-ct">0</span>)</span><button class="pill-x" data-pill="sel" aria-label="Clear selection">&times;</button></div>
+    <div class="pill pill-cp hidden" id="pill-cp" data-tooltip="Critical Path active — click ✕ to turn off"><span class="pill-icon">🔥</span><span class="pill-text">Critical Path</span><button class="pill-x" data-pill="cp" aria-label="Turn off Critical Path">&times;</button></div>
   </div>
   <!-- Context Menu -->
   <div id="ctx-menu" class="hidden">

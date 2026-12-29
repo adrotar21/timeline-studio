@@ -309,7 +309,7 @@ function hookApp(){
   document.addEventListener('mouseleave',()=>{L.cur=null;here()});
   App.$.tl_body_scroll.addEventListener('scroll',()=>drawCursors(true));
   App.$.data_table_wrap&&App.$.data_table_wrap.addEventListener('scroll',()=>drawCursors(true),true);
-  addEventListener('resize',()=>drawCursors(true));
+  addEventListener('resize',()=>{drawCursors(true);if($('lv-who')&&L.cap!==roomFor())showPeople()});
   addEventListener('beforeunload',e=>{if(L.conn&&L.conn.pending){e.preventDefault();e.returnValue=''}});
   addEventListener('pagehide',()=>{pushNow('me');if(L.conn&&!L.view)L.conn.flush()});
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){pushNow('me');if(L.conn&&!L.view){L.conn.flush();if(L.feed)L.feed.flush().then(()=>L.conn.flush())}L.cur=null}here(true)});
@@ -383,7 +383,9 @@ function status(){
   if(e.textContent!==t){[...e.childNodes].forEach(n=>{if(n.nodeType===3)n.remove()});e.append(t)}
   if(e.className!==cls)e.className=cls;
   if(App.$.project_name_display)App.$.project_name_display.dataset.tooltip=L.look?'An earlier version of this live timeline':(ro()?'Live timeline, view only':'Live timeline. Double-click to rename it for everyone')+(l?'<br>Last change by '+U.esc(who):'');
-  const b=$('lv-pill');if(b){b.dataset.s=s;b.lastChild.textContent=L.look?'EARLIER VERSION':s==='ended'?(L.why==='replaced'?'OLD LINK':L.why==='toobig'?'STOPPED':'ENDED'):s==='offline'?'OFFLINE':L.view?'LIVE · VIEW ONLY':'LIVE'}
+  /* The label is for what is out of the ordinary. That it is live shows on the Share button and in the bar's color. */
+  const b=$('lv-pill');if(b){b.dataset.s=s;const x=L.look?'EARLIER VERSION':s==='ended'?(L.why==='replaced'?'OLD LINK':L.why==='toobig'?'STOPPED':'ENDED'):s==='offline'?'OFFLINE':L.view?'VIEW ONLY':'';b.lastChild.textContent=x;b.classList.toggle('hidden',!x)}
+  L.sState=s;shareButton();
   const h=document.documentElement.classList;h.toggle('lv-on',L.on&&s!=='ended');h.toggle('lv-ro',ro());h.toggle('lv-look',!!L.look);
 }
 function onBroken(why){
@@ -457,11 +459,11 @@ function buildBar(){
   const t=el('div','lv-top');t.id='lv-top';
   const who=el('div','lv-who');who.id='lv-who';
   const chip=btn('lv-chip','',e=>{e.stopPropagation();namePop(chip)});chip.id='lv-chip';
-  const s=btn('lv-share','Share',e=>{e.stopPropagation();linkDialog()});s.id='lv-share';s.dataset.tooltip='Links and people for this live timeline';
-  const pl=btn('lv-pill','',e=>{e.stopPropagation();if(L.look)return;linkDialog()});pl.id='lv-pill';pl.append(el('i'),el('span','','LIVE'));pl.dataset.tooltip='Live: everyone with the link sees this same version, and changes show up as they happen.<br>Click for links and people';
+  const s=btn('lv-share','',e=>{e.stopPropagation();linkDialog()});s.id='lv-share';s.append(el('i'),el('span','','Share'));
+  const pl=btn('lv-pill hidden','',e=>{e.stopPropagation();if(L.look)return;linkDialog()});pl.id='lv-pill';pl.append(el('i'),el('span'));pl.dataset.tooltip='Live: everyone with the link sees this same version, and changes show up as they happen.<br>Click for links and people';
   $('project-name-display').before(pl);
   const ai=$('btn-ai'),sg=$('share-group');   // the bar has its own Share here; the AI button moves in beside it
-  t.append(who,chip);if(ai){ai.classList.toggle('hidden',L.view);t.append(ai)}t.append(s);
+  const you=el('div','lv-you');you.append(chip);t.append(who,you);if(ai){ai.classList.toggle('hidden',L.view);t.append(ai)}t.append(s);
   if(sg)sg.classList.add('hidden');
   const r=document.querySelector('.toolbar-right');r.insertBefore(t,r.firstChild);
   const v=$('view-dropdown');
@@ -474,14 +476,34 @@ function buildBar(){
 }
 function showChip(){
   const c=$('lv-chip');if(!c)return;c.textContent='';
-  const d=el('i');d.style.background=L.me.color;c.append(d,el('span','',L.me.name));
-  if(!L.me.set&&!L.me.seen){c.append(el('em','','edit your name'));c.classList.add('lv-pulse')}else c.classList.remove('lv-pulse');
-  c.dataset.tooltip=L.me.set?'Your name and color, as others see them':'Others see you as '+U.esc(L.me.name)+'. Click to use your own name';
+  const d=el('i','',initials(L.me.name)),fresh=!L.me.set&&!L.me.seen;d.style.background=L.me.color;c.append(d,el('span','',L.me.name));
+  if(!L.me.set){const m=el('em');m.innerHTML='<svg width="8" height="8" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z" fill="currentColor"/></svg>';c.append(m)}
+  c.classList.toggle('lv-pulse',fresh);c.setAttribute('aria-label','You: '+L.me.name+'. Change your name or color');
+  nameHint(fresh&&!L.noHint);
+  c.dataset.tooltip=L.me.set?'You: '+U.esc(L.me.name)+'. Click to change your name or color':'Others see you as '+U.esc(L.me.name)+'. Click to use your own name';
 }
+/* First time on a live timeline: say which name the others see. It hangs under the bar, so it takes no room in it. */
+function nameHint(on){
+  let h=$('lv-hint');if(!on){if(h)h.remove();return}
+  if(!h){h=el('div','lv-hint');h.id='lv-hint';h.setAttribute('role','note');$('lv-chip').after(h)}
+  h.textContent='';const s=el('span','','Others see you as ');s.append(el('b','',L.me.name));
+  const x=btn('','×',()=>{L.noHint=true;nameHint(false)});x.setAttribute('aria-label','Dismiss');
+  h.append(s,btn('','Add your name',e=>{e.stopPropagation();namePop($('lv-chip'))}),x);
+}
+function shareButton(){
+  const s=$('lv-share');if(!s)return;const n=others().length+(L.view?0:1),st=L.sState;s.dataset.s=st||'';
+  let b=s.querySelector('b');const many=n>1&&st!=='offline'&&st!=='ended';
+  if(many&&!b){b=el('b');s.append(b)}if(!many&&b)b.remove();else if(b)b.textContent=n;
+  const t=st==='offline'?'Not connected right now':st==='ended'?'':n===0?'Live. Nobody is editing right now':n===1?(L.view?'Live. 1 person is editing':'Live. You are the only one here'):'Live. '+n+' people are editing'+(L.view?'':', you included');
+  s.dataset.tooltip=(t?t+'.<br>':'')+'Click for links and people';s.setAttribute('aria-label','Share'+(t?'. '+t:''));
+}
+/* How many other people fit in the bar as circles */
+const roomFor=()=>innerWidth<1000?1:innerWidth<1300?2:4;
 function showPeople(){
-  const w=$('lv-who');if(!w)return;w.textContent='';const l=others();
-  for(const p of l.slice(0,4)){const a=btn('lv-av',initials(p.n),()=>goTo(p));a.style.background=p.c;a.dataset.tooltip=U.esc(p.n)+' is here. Click to go to their cursor';w.append(a)}
-  if(l.length>4){const m=btn('lv-av lv-more','+'+(l.length-4),()=>linkDialog());w.append(m)}
+  shareButton();
+  const w=$('lv-who');if(!w)return;w.textContent='';const l=others(),cap=L.cap=roomFor();
+  for(const p of l.slice(0,cap)){const a=btn('lv-av',initials(p.n),()=>goTo(p));a.style.background=p.c;a.dataset.tooltip=U.esc(p.n)+' is here. Click to go to their cursor';w.append(a)}
+  if(l.length>cap){const m=btn('lv-av lv-more','+'+(l.length-cap),()=>linkDialog());w.append(m)}
   const v=watchers();if(v.length){const e=btn('lv-eye','👁 '+v.length,()=>linkDialog());e.dataset.tooltip=U.esc(v.slice(0,8).map(p=>p.n).join(', '))+(v.length>8?' and '+(v.length-8)+' more':'')+(v.length===1?' is':' are')+' looking, view only';w.append(e)}
 }
 function goTo(p){
@@ -865,7 +887,7 @@ function restore(m,at){
 }
 
 /* A page opened before an update loads these files later. If its own part is older, it has to be reloaded first. */
-const BUILD='2026-12-28c';
+const BUILD='2026-12-28d';
 const fresh=f=>(...a)=>{
   if(typeof LiveLoader==='undefined'||LiveLoader.BUILD===BUILD)return f(...a);
   if(f===open){try{if(!sessionStorage.getItem('tls3_reloaded')){sessionStorage.setItem('tls3_reloaded','1');location.reload();return}}catch(e){}}

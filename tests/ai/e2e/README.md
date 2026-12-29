@@ -1,6 +1,7 @@
 # Browser checks for the AI suggestions (trial)
 
 - `button.mjs`: the AI button always opens the list: tab hidden, connection lost, double click, other views
+- `header.mjs`: the top bar and the strip at the bottom: alone, on a copy without live editing, live, view only, offline
 - `person.mjs`: what a person sees when something fails while going through suggestions
 - `errors.mjs`: what an AI is told, for every way a call can fail
 - `mix.mjs`: a page left open during an update
