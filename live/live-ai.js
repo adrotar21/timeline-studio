@@ -402,5 +402,5 @@ function take(t){
 }
 async function leave(rec){const v=await L.crypt.sealHist(te.encode(JSON.stringify(A.clean(rec))));L.model.doc.transact(()=>map.set('s'+Date.now().toString(36).padStart(9,'0')+C.LiveCrypto.token(4),v),'stamp')}
 
-window.TLSLiveAI={BUILD:'2026-12-29a',start,_t:{prompt,take,leave,accept,run,decide,check,effects,effectSay,rows,together,sets:()=>sets,open:v=>{open=v;panel()}}};
+window.TLSLiveAI={BUILD:'2026-12-29b',start,_t:{prompt,take,leave,accept,run,decide,check,effects,effectSay,rows,together,sets:()=>sets,open:v=>{open=v;panel()}}};
 })();

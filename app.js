@@ -35,11 +35,14 @@ const ICONS=[
   {id:'pin',l:'📍',p:'M12 2C8 2 5 5 5 8.5c0 5 7 13.5 7 13.5s7-8.5 7-13.5C19 5 16 2 12 2zm0 9a2.5 2.5 0 110-5 2.5 2.5 0 010 5z'},
 ];
 const THEMES={
-  warm:{bg:'#FAF7F2',hdr:'#292524',cls:'theme-warm',tlTx:'#3B2F2B',tlTx2:'#7A6E66'},
-  cool:{bg:'#ffffff',hdr:'#1a2332',cls:'',tlTx:'#1a1a1a',tlTx2:'#5a6577'},
-  light:{bg:'#ffffff',hdr:'#4a5568',cls:'theme-light',tlTx:'#1a1a1a',tlTx2:'#5a6577'},
-  midnight:{bg:'#111827',hdr:'#0a0e17',cls:'theme-midnight',tlTx:'#e5e7eb',tlTx2:'#9ca3af'},
+  warm:{bg:'#FAF7F2',hdr:'#292524',cls:'theme-warm',tlTx:'#3B2F2B',tlTx2:'#7A6E66',logo:['#bc714c','#8c441c']},
+  cool:{bg:'#ffffff',hdr:'#1a2332',cls:'',tlTx:'#1a1a1a',tlTx2:'#5a6577',logo:['#4e81ee','#2b4dd0']},
+  light:{bg:'#ffffff',hdr:'#4a5568',cls:'theme-light',tlTx:'#1a1a1a',tlTx2:'#5a6577',logo:['#4776da','#2746bf']},
+  midnight:{bg:'#111827',hdr:'#0a0e17',cls:'theme-midnight',tlTx:'#e5e7eb',tlTx2:'#9ca3af',logo:['#7d98ff','#5556ff']},
 };
+
+/* The logo as a drawing, sharp at any size, in the theme's own colors (THEMES[..].logo: top left, bottom right) */
+function logoSrc(c){return 'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 32 32"><linearGradient id="g" x2="1" y2="1"><stop stop-color="'+c[0]+'"/><stop offset="1" stop-color="'+c[1]+'"/></linearGradient><rect width="32" height="32" rx="8" fill="url(#g)"/><g fill="#fff"><rect x="8" y="10" width="10" height="3" rx="1.5"/><rect x="11" y="15" width="13" height="3" rx="1.5" opacity=".7"/><rect x="9" y="20" width="8" height="3" rx="1.5" opacity=".5"/></g></svg>')}
 
 const SHORTCUT_ACTIONS=[
   // Tier 1 — Reserved (non-editable)
@@ -221,7 +224,7 @@ const _TIER_CONFIG_DEFAULTS={
 };
 
 const App={
-  _version:'0.52.0',
+  _version:'0.52.1',
   _LICENSING_ENABLED:true, /* Kill switch: set false to bypass all tier gating — flip to true when ready to enforce */
   _tierConfig:null,_resolvedTier:'free',
   proj:newProj(),sel:[],slSel:[],_slSelManual:[],undoStack:[],redoStack:[],
@@ -832,7 +835,7 @@ const App={
     return(this.proj.statusDefs||[]).find(sd=>sd.id===statusId)||null;
   },
 
-  applyTheme(){const t=THEMES[this.proj.theme]||THEMES.warm;document.body.className=t.cls;const logo=document.querySelector('.app-brand img');const fi=document.querySelector('link[rel="icon"]');if(fi&&logo&&logo.complete){const filters={warm:'hue-rotate(152deg) saturate(0.65)',cool:'none',light:'brightness(0.92)',midnight:'hue-rotate(11deg) brightness(1.25)'};const c=document.createElement('canvas');c.width=32;c.height=32;const ctx=c.getContext('2d');const f=filters[this.proj.theme]||'none';if(f!=='none')ctx.filter=f;ctx.drawImage(logo,0,0,32,32);fi.href=c.toDataURL('image/png')}},
+  applyTheme(){const t=THEMES[this.proj.theme]||THEMES.warm;document.body.className=t.cls;const logo=document.querySelector('.app-brand img');const fi=document.querySelector('link[rel="icon"]');if(logo){if(fi)logo.onload=()=>{const c=document.createElement('canvas');c.width=64;c.height=64;c.getContext('2d').drawImage(logo,0,0,64,64);fi.href=c.toDataURL('image/png')};logo.src=logoSrc(t.logo)}},
   getTheme(){return THEMES[this.proj.theme]||THEMES.warm},
 
   sched(tl=true,dt=true){
@@ -8048,7 +8051,7 @@ document.addEventListener('DOMContentLoaded',()=>App.init());
 const LiveLoader={
   /* The same in every file of FILES (tests/live/test_live_build.js checks). Change it whenever one of them changes: a page
      that was open during an update then asks for a reload instead of mixing old and new parts. */
-  BUILD:'2026-12-29a',
+  BUILD:'2026-12-29b',
   HOSTS_LIVE:['app.timelinestudio.io'],
   /* Work with an AI. Empty AI_HOSTS and push to take it out of the public app; live editing stays.
      (To stop only the connector, at once: variable PAUSED = 1 on the Worker timeline-studio-ai.) */
