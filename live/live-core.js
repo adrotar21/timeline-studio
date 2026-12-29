@@ -227,17 +227,17 @@ class LiveModel{
       for(const l of list)l.subSwimlanes=sortBy(per.get(l.id),'subs');
     }
     if(D.items&&D.items.size){
-      const items=byId(p.items);let resort=false;
+      const items=byId(p.items);let resort=false,count=Object.keys(sh.items).length;
       for(const id of D.items){
         const rec=this._read('items',id),old=sh.items[id];
-        if(!rec){if(old){delete sh.items[id];items.delete(id);ch.gone.add(id);ch.items.add(id);ch.any=resort=true}continue}
-        if(!old&&Object.keys(sh.items).length>=LIMITS.items)continue;
+        if(!rec){if(old){delete sh.items[id];count--;items.delete(id);ch.gone.add(id);ch.items.add(id);ch.any=resort=true}continue}
+        if(!old&&count>=LIMITS.items)continue;
         if(old&&eq(sortKeys(rec),sortKeys(old)))continue;
         let o=items.get(id);if(!o){o={id,deps:[]};items.set(id,o);resort=true}
         if(!old||old._o!==rec._o)resort=true;
         patch(o,rec,old,F_ITEM);
         o.deps=Object.keys(rec).filter(k=>k.startsWith('dep:')).sort((a,b)=>rec[a].n-rec[b].n||(a<b?-1:1)).map(k=>({id:k.slice(4),type:rec[k].type,lag:rec[k].lag}));
-        sh.items[id]=rec;ch.items.add(id);ch.any=true;
+        if(!old)count++;sh.items[id]=rec;ch.items.add(id);ch.any=true;
       }
       if(resort){const list=sortBy([...items.values()].filter(i=>sh.items[i.id]),'items');p.items.splice(0,p.items.length,...list)}
     }
@@ -669,6 +669,6 @@ class LiveLink{
   destroy(){this.closed=true;this.gen++;clearInterval(this._ping);clearTimeout(this._rt);clearTimeout(this._td);removeEventListener('online',this._online);try{this.ws&&this.ws.close()}catch(e){}this.ws=null}
 }
 
-root.TLSLiveCore={LiveModel,LiveFeed,describe,cleanEntry,LiveCrypto,LiveLink,Store,orderKeys,mergeDialog,proofOfWork,sha256words,PERSONAL,LIVE_FORMAT,Y,clean:{ID,HEX,TEXT,URLX}};
+root.TLSLiveCore={BUILD:'2026-12-28b',LiveModel,LiveFeed,describe,cleanEntry,LiveCrypto,LiveLink,Store,orderKeys,mergeDialog,proofOfWork,sha256words,PERSONAL,LIVE_FORMAT,Y,clean:{ID,HEX,TEXT,URLX}};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.TLSLiveCore;
 })(typeof window!=='undefined'?window:globalThis);

@@ -24,11 +24,21 @@ public app would then offer the connector too.
 
 ## Limits
 
-About 30 calls a minute per timeline and 120 a minute per address, 200 KB per call, 40 changes per suggestion. The
-relay counts all of the connector's visits together, as one address: 120 a minute. Cloudflare's free plan allows 100,000
-requests a day for the whole account, and nothing is charged when they run out. It also gives a request 10 ms of
-processor time, so a timeline with several hundred items may fail to open here. A release would do the reading in a
-Durable Object, which gets 30 s.
+30 calls a minute per timeline, 240 a minute per calling address (AI companies call for many people from the same few
+addresses), 200 KB per call, 40 changes per suggestion. These counts are per server instance. The relay counts all of
+the connector's visits together, as one address: 120 a minute. Cloudflare's free plan allows 100,000 requests a day for
+the whole account, and nothing is charged when they run out. It also gives a request 10 ms of processor time, with some
+room for the odd longer one. A timeline of 300 items takes about 12 ms, one of 1,000 about 50. A release would do the
+reading in a Durable Object, which gets 30 s.
+
+A timeline whose text is longer than 70,000 characters (about 400 items) comes in a short form, in pages. `lane` and
+`find` give single items in full.
+
+## Build label
+
+`BUILD` in app.js, live/ and ai/ must be the same everywhere and change with every release that touches one of those
+files (`node tests/live/test_live_build.js` checks that they match). A page left open during an update then asks for a
+reload, instead of mixing old and new parts.
 
 ## Taking it down
 

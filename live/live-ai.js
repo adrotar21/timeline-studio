@@ -15,10 +15,11 @@ const A=window.TLSAI,C=window.TLSLiveCore,te=new TextEncoder(),td=new TextDecode
 /* TRIAL: the connector sits beside this copy of the app. The public app has none. */
 const CONNECTOR=(location.protocol==='http:'?'http://'+location.hostname+':'+(+location.port+900):location.origin)+'/mcp';
 let L,H,map,sets=[],open=false,hover='';
-const waiting=()=>sets.reduce((n,s)=>n+s.ch.filter((c,i)=>c&&!s.done[i]).length,0);
+let over=false;   // the timeline is no longer live, or this link no longer opens it
+const waiting=()=>over?0:sets.reduce((n,s)=>n+s.ch.filter((c,i)=>c&&!s.done[i]).length,0);
 
 function start(l,h){
-  L=l;H=h;if(L.view)return;map=L.model.doc.getMap('ai');L.ai={draw,connect,toggle:()=>{open=!open;panel()}};
+  L=l;H=h;if(L.view)return;map=L.model.doc.getMap('ai');L.ai={draw,connect,toggle,end(){over=true;open=false;panel()}};
   map.observe(()=>{clearTimeout(L.ait);L.ait=setTimeout(read,60)});read();
   if(L.aiFirst){L.aiFirst=false;open=true;panel();connect(true)}
 }
@@ -235,6 +236,7 @@ function ready(s,list){
   return go;
 }
 async function accept(s,list){
+  if(over)return;
   const go=ready(s,list);if(!go.length)return;
   for(const[k,what]of[[undefined,'items'],['lane','swimlanes']])if(App._LICENSING_ENABLED&&go.some(i=>s.ch[i].a==='add'&&s.ch[i].k===k)&&!App._checkLimit(what)){App._limitToast(what);return}
   App.snap();run(go.map(i=>s.ch[i]));
@@ -245,21 +247,37 @@ async function accept(s,list){
 }
 
 /* ── Panel ───────────────────────────────────────────────────────────── */
+/* The button goes by what is on the screen, so it can't end up doing nothing. A double click opens, it doesn't open and close. */
+let opened=0;
+function toggle(){
+  if(over){App.toast('This timeline isn\'t live here any more, so an AI can\'t suggest changes to it.','info',5000);return}
+  const there=!!document.getElementById('lv-ai');if(there&&Date.now()-opened<500)return;open=!there;if(open)opened=Date.now();panel()}
 let fx={};   // what each open change would also do, for the marks on the timeline
 function panel(){
   let p=document.getElementById('lv-ai');pill();
   document.documentElement.classList.toggle('lv-ai-on',open);
   if(!open){if(p)p.remove();draw();return}
-  const top=p?p.scrollTop:0;if(p)p.remove();fx={};
+  const top=p?p.scrollTop:0,was=p;fx={};
   const{el,btn}=H;p=el('aside','lv-ai');p.id='lv-ai';p.setAttribute('aria-label','Suggestions from an AI');
   const h=el('div','lv-ai-h');h.append(el('b','','Suggestions'),btn('modal-close','×',()=>{open=false;panel()}));p.append(h);
   const cur=sets.filter(s=>s.ch.some((c,i)=>c&&!s.done[i])),old=sets.filter(s=>!cur.includes(s));
   if(!cur.length)p.append(el('p','lv-ai-none',sets.length?'All done. Nothing is waiting.':'Nothing here yet. When an AI suggests changes, you accept or skip them here.'));
   if(!cur.length)p.append(asking());
-  for(const s of cur)p.append(card(s));
+  for(const s of cur)p.append(safeCard(s));
   if(old.length){p.append(el('div','lv-h lv-h2','Earlier'));for(const s of old.slice(0,8)){const y=s.done.filter(d=>d&&d.y).length,n=s.done.filter(d=>d&&!d.y).length;const r=el('div','lv-note');r.append(el('b','',s.by),': '+(s.sum||'')+' ('+y+' accepted, '+n+' skipped)');p.append(r)}}
   if(cur.length){const f=el('div','lv-ai-f');f.append(btn('lv-text','Ask for more, or connect another AI',()=>connect()));p.append(f)}
-  document.body.append(p);p.scrollTop=top;draw();
+  if(was)was.remove();document.body.append(p);p.scrollTop=top;draw();
+}
+/* A list that can't be drawn in full still shows, with what it is about and a way on. Never a button that does nothing. */
+function safeCard(s){
+  try{return card(s)}catch(e){
+    console.error('Suggestions could not be shown in full',e);
+    const{el,btn}=H,b=el('section','lv-ai-set'),h=el('div','lv-ai-who'),left=s.ch.map((c,i)=>i).filter(i=>s.ch[i]&&!s.done[i]),u=el('ul','lv-ai-plain'),r=el('div','lv-ai-b');
+    h.append(el('i','','✨'),el('b','',s.by),el('span','',H.ago(s.t)));b.append(h);if(s.sum)b.append(el('p','',s.sum));
+    b.append(el('div','lv-ai-w','These suggestions can\'t be shown in full. Reload the page. If that doesn\'t help, skip them and ask your AI again.'));
+    for(const i of left){const c=s.ch[i];u.append(el('li','',({edit:'Change ',add:'Add ',del:'Remove '}[c.a])+(c.k?KINDS[c.k]+' ':'')+(c.x||'')+(c.why?': '+c.why:'')))}
+    r.append(btn('btn btn-secondary','Reload',()=>location.reload()),btn('lv-text','Skip these',()=>decide(s,left,false)));b.append(u,r);return b;
+  }
 }
 /* Taking something away, changing how dates are worked out, or changing what someone else has changed since is never part of "accept all" */
 function together(s,left){const go=ready(s,left.filter(i=>!A.alone(s.ch[i]))),going=new Set(go.map(i=>s.ch[i]).filter(c=>c.a==='add').map(c=>c.id));return go.filter(i=>!check(s.ch[i],s,going))}
@@ -299,7 +317,8 @@ let seen='',wt;
 function recheck(){
   clearTimeout(wt);wt=setTimeout(()=>{if(!open)return;const w=sets.map(s=>s.ch.map((c,i)=>c&&!s.done[i]?JSON.stringify([check(c,s),effects([c])]):'').join()).join();if(w!==seen){seen=w;panel()}},250);
 }
-function draw(){
+function draw(){try{marks()}catch(e){console.error('Suggestions could not be marked on the timeline',e)}}   // it runs inside the app's own drawing, which must go on
+function marks(){
   if(open)recheck();
   const body=App.$.tl_body;body.querySelectorAll('.lv-gh,.lv-gm').forEach(n=>n.remove());
   if(!open||L.look||App._presMode||App.view==='data')return;
@@ -310,8 +329,8 @@ function draw(){
   for(const s of sets)s.ch.forEach((c,i)=>{
     if(!c||s.done[i])return;const on=hover===s.k+':'+i;
     if(on&&fx[hover]){for(const x of fx[hover].lost){const n=node(x.id);if(n)mark(n,true,true)}for(const x of fx[hover].moved)if(!x.self){const n=node(x.id),it=App.gi(x.id);if(n&&it){mark(n,true);ghost(n,it,x.s,x.e,true)}}}
-    if(c.k||c.a==='add')return;const n=node(c.id);if(!n)return;
-    const it=App.gi(c.id);mark(n,on,c.a==='del');
+    if(c.k||c.a==='add')return;const n=node(c.id),it=App.gi(c.id);if(!n||!it)return;   // someone may just have deleted it
+    mark(n,on,c.a==='del');
     const from=c.set.startDate||(c.set.endDate&&it.startDate)||c.set.date,to=c.set.endDate||(c.set.startDate&&it.endDate)||c.set.date;if(from)ghost(n,it,from,to,on);
   });
 }
@@ -323,12 +342,21 @@ const enc=encodeURIComponent;
 const codex=t=>'codex://new?prompt='+enc(t);
 const setup=()=>'Add the Timeline Studio connector to my Codex settings. Run this command:\n\ncodex mcp add timeline-studio --url '+CONNECTOR+'\n\nIf that command is not available, add these two lines to config.toml in my Codex home folder (usually ~/.codex) and leave everything else in it as it is:\n\n[mcp_servers.timeline-studio]\nurl = "'+CONNECTOR+'"\n\nIf timeline-studio is already there, only correct its address. Then tell me to restart the app.';
 /* A link to an app, not a page: without leaving this one */
-const launch=u=>{if(/^https:/.test(u)){window.open(u,'_blank','noopener');return}const a=H.el('a');a.href=u;a.style.display='none';document.body.append(a);a.click();a.remove()};
+const launch=(u,app)=>{if(/^https:/.test(u)){window.open(u,'_blank','noopener');return}
+  const a=H.el('a');a.href=u;a.style.display='none';document.body.append(a);a.click();a.remove();
+  /* The browser doesn't say when no app answers, so a page that is still in front says what to do */
+  setTimeout(()=>{if(document.visibilityState==='visible'&&document.hasFocus())App.toast('Did '+app+' not open? It has to be installed on this computer. Otherwise use Copy and paste it there.','info',9000)},2500)};
+/* Copy, or where the browser doesn't allow it, show the text ready to copy */
+async function copy(b,text,box){
+  const t=b.textContent;try{await navigator.clipboard.writeText(text);b.textContent='Copied';setTimeout(()=>{b.textContent=t},1800);return}catch(e){}
+  if(box){box.select();App.toast('Your browser didn\'t allow copying. Press Ctrl+C to copy the marked text.','info',5000);return}
+  const{b:d,f}=H.dialog('Copy this'),a=H.el('textarea','form-input lv-ai-ask');a.rows=8;a.readOnly=true;a.value=text;d.append(H.el('p','','Your browser didn\'t allow copying. The text is marked: press Ctrl+C.'),a);f.append(H.btn('btn btn-secondary','Done',H.closeDialog));a.focus();a.select();
+}
 const request=()=>'Update my live timeline from the latest messages in [Slack channel, document or email]. Use the Timeline Studio connector, don\'t open the link in a browser. Timeline: '+H.editLink();
 /* In the panel when nothing waits: the next request */
 function asking(){
-  const{el,btn}=H,d=el('div','lv-ai-next'),c=btn('btn btn-secondary','Copy the request',()=>H.copyText(c,request())),r=el('div','lv-ai-b');
-  r.append(c,btn('btn btn-secondary','Open in Codex',()=>launch(codex(request()))));
+  const{el,btn}=H,d=el('div','lv-ai-next'),c=btn('btn btn-secondary','Copy the request',()=>copy(c,request())),r=el('div','lv-ai-b');
+  r.append(c,btn('btn btn-secondary','Open in Codex',()=>launch(codex(request()),'Codex')));
   d.append(el('b','','Ask for changes'),el('p','','Paste the request into your AI\'s chat and say where the news is: a Slack channel, a document, an email.'),r,btn('lv-text','Connect an AI',()=>connect()));return d;
 }
 const TOOLS=[
@@ -343,14 +371,14 @@ function connect(fresh){
   if(fresh)b.append(el('div','lv-ai-ok','Your timeline is live. Its links are under Share.'));
   b.append(el('p','','Your AI can read this timeline and suggest changes from a Slack thread, a document or your mail. Nothing changes until someone here accepts it.'));
   b.append(el('div','lv-h lv-h3','1. Once: add Timeline Studio to your AI'));
-  const l=el('div','lv-ai-tools');for(const[n,t,url,label,also]of TOOLS){const r=el('div','lv-ai-tool'),x=el('div');x.append(el('b','',n),el('span','',t));const q=btn('btn btn-secondary',label,()=>url?launch(url()):H.copyText(q,CONNECTOR));r.append(x);if(also){const k=btn('lv-text',also[0],()=>H.copyText(k,also[1]()));r.append(k)}r.append(q);l.append(r)}b.append(l);
-  const h=el('p','lv-ai-hand'),k=btn('lv-text','Copy address',()=>H.copyText(k,CONNECTOR));h.append('To add it by hand, look for MCP servers or connectors in your AI tool\'s settings, pick Streamable HTTP if it asks, and paste the connector\'s address. ',k);b.append(h);
+  const l=el('div','lv-ai-tools');for(const[n,t,url,label,also]of TOOLS){const r=el('div','lv-ai-tool'),x=el('div');x.append(el('b','',n),el('span','',t));const q=btn('btn btn-secondary',label,()=>url?launch(url(),/Codex/.test(n)?'Codex':'Grok Build'):copy(q,CONNECTOR));r.append(x);if(also){const k=btn('lv-text',also[0],()=>copy(k,also[1]()));r.append(k)}r.append(q);l.append(r)}b.append(l);
+  const h=el('p','lv-ai-hand'),k=btn('lv-text','Copy address',()=>copy(k,CONNECTOR));h.append('To add it by hand, look for MCP servers or connectors in your AI tool\'s settings, pick Streamable HTTP if it asks, and paste the connector\'s address. ',k);b.append(h);
   b.append(el('div','lv-h lv-h3','2. Each time: paste this into the chat'));
   const t=el('textarea','form-input lv-ai-ask');t.readOnly=true;t.rows=3;t.value=request();t.onfocus=()=>t.select();
-  const c=btn('btn btn-primary','Copy',()=>H.copyText(c,t.value,t)),q2=el('div','lv-ai-b');q2.append(c,btn('btn btn-secondary','Open in Codex',()=>launch(codex(t.value))));b.append(t,q2);
+  const c=btn('btn btn-primary','Copy',()=>copy(c,t.value,t)),q2=el('div','lv-ai-b');q2.append(c,btn('btn btn-secondary','Open in Codex',()=>launch(codex(t.value),'Codex')));b.append(t,q2);
   b.append(el('div','lv-note','What this shares: the link lets your AI, and the company that runs it, read this timeline. The Timeline Studio connector also reads it while it answers, and keeps nothing.'));
   const m=el('details','lv-ai-paste');m.append(el('summary','','No connector? Copy and paste instead'));
-  const c2=btn('btn btn-secondary','Copy timeline for an AI',()=>H.copyText(c2,prompt()));
+  const c2=btn('btn btn-secondary','Copy timeline for an AI',()=>copy(c2,prompt()));
   const a=el('textarea','form-input lv-ai-ask');a.rows=3;a.placeholder='Paste the AI\'s answer here';const err=el('div','lv-err');
   const go=btn('btn btn-secondary','Review the answer',async()=>{const r=take(a.value);if(r.bad){err.textContent=r.bad;return}H.closeDialog();open=true;await leave(r.set)});
   m.append(el('p','','Works with any AI, also where connectors aren\'t allowed. Copy the timeline, paste it into the chat with your messages or document, then paste the answer back here.'),c2,a,go,err);b.append(m);
@@ -372,5 +400,5 @@ function take(t){
 }
 async function leave(rec){const v=await L.crypt.sealHist(te.encode(JSON.stringify(A.clean(rec))));L.model.doc.transact(()=>map.set('s'+Date.now().toString(36).padStart(9,'0')+C.LiveCrypto.token(4),v),'stamp')}
 
-window.TLSLiveAI={start,_t:{prompt,take,leave,accept,run,decide,check,effects,effectSay,rows,together,sets:()=>sets,open:v=>{open=v;panel()}}};
+window.TLSLiveAI={BUILD:'2026-12-28b',start,_t:{prompt,take,leave,accept,run,decide,check,effects,effectSay,rows,together,sets:()=>sets,open:v=>{open=v;panel()}}};
 })();

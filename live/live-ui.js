@@ -406,7 +406,7 @@ function onBroken(why){
   if(why==='missing'||why==='ended')forgetRoom(true);else if(why==='replaced')forgetRoom();
   if(L.look)leaveLook();
   if(L.started){
-    closeDialog();L.peers.clear();L.watch.clear();showPeople();drawCursors(true);decorate();const o=$('lv-pause');if(o)o.remove();
+    if(L.ai)L.ai.end();closeDialog();L.peers.clear();L.watch.clear();showPeople();drawCursors(true);decorate();const o=$('lv-pause');if(o)o.remove();
     let b=$('lv-bar');if(b)b.remove();b=el('div','lv-bar');b.id='lv-bar';
     b.append(el('b','',t[0]+'. '),el('span','',why==='ended'?'What you see is still here until you close this tab.':t[1]+(why==='replaced'?' What you see is still here until you close this tab.':'')),btn('btn btn-primary','Save a copy',saveCopy),btn('btn btn-secondary','My own timelines',goSolo));
     $('main-content').before(b);status();
@@ -674,7 +674,10 @@ const closeDialog=()=>{const m=$('lv-modal');if(m)m.remove()};
 const when=t=>{const d=new Date(t),n=new Date();const time=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});return d.toDateString()===n.toDateString()?'Today, '+time:d.toLocaleDateString([],{month:'short',day:'numeric',...(d.getFullYear()!==n.getFullYear()?{year:'numeric'}:{})})+', '+time};
 
 /* The AI button in the top bar: the suggestions in a live timeline, otherwise how to get one */
-function ai(){if(L.on){if(L.ai)L.ai.toggle()}else share(true)}
+function ai(){
+  if(!L.on){share(true);return}
+  if(L.ai)L.ai.toggle();else App.toast(L.why?'This link doesn\'t open a live timeline, so there is nothing for an AI to work on here.':'The timeline is still opening. Try again in a moment.','info',4000);
+}
 function share(forAI){
   if(L.on){linkDialog();return}
   const{m,b,f}=dialog(forAI?'Work with an AI':'Edit together');
@@ -782,7 +785,7 @@ function endDialog(){
 }
 
 /* ── Changes and earlier versions ────────────────────────────────────── */
-const niceVal=v=>{if(v==='')return'none';if(/^\d{4}-\d\d-\d\d$/.test(v))return U.fmt(v,+v.slice(0,4)===new Date().getFullYear()?'MMM D':'MMM D, YYYY');return v.length>60?v.slice(0,58)+'…':v};
+const niceVal=v=>{if(v==null)return'';if(v==='')return'none';if(/^\d{4}-\d\d-\d\d$/.test(v))return U.fmt(v,+v.slice(0,4)===new Date().getFullYear()?'MMM D':'MMM D, YYYY');return v.length>60?v.slice(0,58)+'…':v};
 /* One change as a sentence. Everything goes in as text, never as HTML. */
 function sentence(e,who){
   const s=el('span','lv-say'),name=e.c==='meta'?'the timeline':e.x||'an unnamed '+({items:'item',lanes:'swimlane',subs:'sub-lane'}[e.c]);
@@ -861,5 +864,12 @@ function restore(m,at){
   App.sched();
 }
 
-window.TLSLive={open,share:()=>share(),ai,_L:L,_test:{pushNow,pullNow,ownersShown,spot,initials,deny,versionModel,enterLook,leaveLook,restore,links:()=>({edit:editLink(),view:viewLink(),owner:L.own?ownerLink():''})}};
+/* A page opened before an update loads these files later. If its own part is older, it has to be reloaded first. */
+const BUILD='2026-12-28b';
+const fresh=f=>(...a)=>{
+  if(typeof LiveLoader==='undefined'||LiveLoader.BUILD===BUILD)return f(...a);
+  if(f===open){try{if(!sessionStorage.getItem('tls3_reloaded')){sessionStorage.setItem('tls3_reloaded','1');location.reload();return}}catch(e){}}
+  App.toast('Timeline Studio was updated while this page was open. Reload the page, then try again.','info',15000,'Reload',()=>location.reload());
+};
+window.TLSLive={BUILD,open:fresh(open),share:fresh(()=>share()),ai:fresh(ai),_L:L,_test:{pushNow,pullNow,ownersShown,spot,initials,deny,versionModel,enterLook,leaveLook,restore,links:()=>({edit:editLink(),view:viewLink(),owner:L.own?ownerLink():''})}};
 })();

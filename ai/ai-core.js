@@ -21,7 +21,7 @@ const id=v=>typeof v==='string'&&v.length>0&&v.length<=100&&!/[<>"'&`\\\u0000-\u
 const web=v=>{try{const u=new URL(String(v).trim());return/^https?:$/.test(u.protocol)&&!u.username&&!u.password&&u.href.length<=1000?u.href:''}catch(e){return''}};
 const low=s=>String(s||'').trim().toLowerCase(),has=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const newId=()=>'ai'+[...crypto.getRandomValues(new Uint8Array(8))].map(x=>x.toString(16).padStart(2,'0')).join('');
-const move=(d,n)=>new Date(Date.parse(d)+n*864e5).toISOString().slice(0,10),span=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/864e5);
+const move=(d,n)=>{const t=Date.parse(d)+n*864e5;return isFinite(t)?new Date(t).toISOString().slice(0,10):undefined},span=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/864e5);
 
 /* ── What can be set, and to what ────────────────────────────────────────
  * One line per setting. The AI's instructions, the checks when it answers, the checks when the app reads a
@@ -99,6 +99,23 @@ function outline(p,today){
     settings:Object.fromEntries(Object.entries(SET).map(([k,f])=>[k,f.t.out(at(p,f))])),
     saved_views:(p.views||[]).map(v=>{const x=viewLists(v);return{name:v.name,hidden_lanes:names(x.hide),shrunk_lanes:names(x.shrink)}}),
   };
+}
+
+/* All of an outline, or the part that was asked for. A big timeline would not fit in an AI's answer, so it comes in a
+   short form, a page at a time; lane or find then gives single items in full. */
+const FULL=70000,SHORT=['id','type','name','lane','sub_lane','start','end','owner','status','progress'];
+function part(o,{lane,find,page}={}){
+  let list=o.items;const all=list.length,words=low(find||'').split(/\s+/).filter(Boolean);
+  if(lane){const q=low(lane);list=list.filter(i=>[i.lane,i.sub_lane,i.lane+' / '+i.sub_lane].some(x=>low(x)===q));if(!list.length&&!o.lanes.some(l=>low(l.name)===q||(l.sub_lanes||[]).some(s=>low(s.name||s)===q||low(l.name+' / '+(s.name||s))===q)))return{bad:'No lane is called "'+text(lane,80)+'". Lanes: '+o.lanes.map(l=>l.name).join(', ')+'.'}}
+  if(words.length)list=list.filter(i=>{const t=low([i.id,i.name,i.owner,i.status,i.notes].filter(Boolean).join(' '));return words.every(w=>t.includes(w))});
+  const r={...o,items:list};if(lane||words.length)r.items_shown=list.length+' of '+all;
+  if(JSON.stringify(r).length<=FULL)return r;
+  const rows=list.map(i=>SHORT.map(k=>k==='start'?i.start||i.date||'':i[k]===undefined?'':i[k])),pages=[[]];let n=0;
+  for(const x of rows){const l=JSON.stringify(x).length;if(n+l>FULL&&n){pages.push([]);n=0}pages[pages.length-1].push(x);n+=l}
+  const at=Math.min(Math.max(1,page|0||1),pages.length);delete r.items;
+  if(at>1)for(const k of['settings','saved_views','holidays'])delete r[k];
+  return{...r,items_in_short_form:{columns:SHORT,rows:pages[at-1]},page:at+' of '+pages.length,
+    note:'This is a large timeline with '+all+' items, so items are in a short form: for a milestone, start is its date. Notes, links, dependencies and looks are left out. '+(pages.length>at?'Ask for page '+(at+1)+' for more. ':'')+'Read an item in full with lane or find before suggesting a change to it.'};
 }
 
 /* What an AI sends: lists, each optional. An array on its own means items.
@@ -329,6 +346,6 @@ const RULES=[
 ];
 const lines=T=>Object.entries(T).map(([k,f])=>k+': '+f.t.d+(f.only?' ('+f.only+'s only)':'')).join('; ');
 const HELP={look:lines(LOOK),settings:lines(SET)+'. Zoom, week or month scale, row height and what is locked are each person\'s own choice and can\'t be set for others: say so if someone asks'};
-root.TLSAI={outline,normalize,knockOn,losses,brief,alone,clean,text,web,isDate,viewLists,dep,at,holId,RULES,MAX,LOOK,WORK,LOOKS,SET,HELP};
+root.TLSAI={BUILD:'2026-12-28b',outline,part,normalize,knockOn,losses,brief,alone,clean,text,web,isDate,viewLists,dep,at,holId,RULES,MAX,LOOK,WORK,LOOKS,SET,HELP};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.TLSAI;
 })(typeof window!=='undefined'?window:globalThis);

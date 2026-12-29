@@ -8024,6 +8024,9 @@ document.addEventListener('DOMContentLoaded',()=>App.init());
    cleared for use on the basis that nothing is stored on a server. To add an
    address, add it here AND to ALLOWED_ORIGINS in worker-live/. */
 const LiveLoader={
+  /* The same in every file of FILES (tests/live/test_live_build.js checks). Change it whenever one of them changes: a page
+     that was open during an update then asks for a reload instead of mixing old and new parts. */
+  BUILD:'2026-12-28b',
   HOSTS_LIVE:['app.timelinestudio.io'],
   FILES:['live/yjs.min.js','live/live-core.js','live/live-ui.js','ai/ai-core.js','live/live-ai.js'],
   _p:null,
@@ -8096,14 +8099,18 @@ const LiveLoader={
   load(){
     if(!this._p){
       const add=(tag,o)=>new Promise((ok,no)=>{const e=Object.assign(document.createElement(tag),o);e.onload=ok;e.onerror=()=>no(new Error('load failed'));document.head.appendChild(e)});
-      this._p=(async()=>{await add('link',{rel:'stylesheet',href:'live/live.css'});for(const f of this.FILES)await add('script',{src:f})})();
+      this._p=(async()=>{await add('link',{rel:'stylesheet',href:'live/live.css'});for(const f of this.FILES)await add('script',{src:f});
+        if([window.TLSLiveCore,window.TLSLive,window.TLSAI,window.TLSLiveAI].some(x=>!x||x.BUILD!==this.BUILD))throw Object.assign(new Error('mixed'),{mixed:true})})();
       this._p.catch(()=>{this._p=null});
     }
     return this._p;
   },
   async open(link){
     if(!this.available()){this.refuse();return}
-    try{await this.load()}catch(e){App.toast('Could not load live editing. Check your connection and reload.','error',9000);return}
+    try{await this.load()}catch(e){
+      if(e.mixed)try{if(!sessionStorage.getItem('tls3_reloaded')){sessionStorage.setItem('tls3_reloaded','1');location.reload();return}}catch(x){}
+      App.toast(this.sorry(e),'error',15000,'Reload',()=>location.reload());return}
+    try{sessionStorage.removeItem('tls3_reloaded')}catch(e){}
     TLSLive.open(link);
   },
   /* A live link opened in a copy that doesn't have live editing. Nothing is loaded or sent. */
@@ -8116,9 +8123,10 @@ const LiveLoader={
     go.onclick=()=>{history.replaceState(null,'',location.pathname);location.reload()};
     f.append(go);c.append(h,b,f);m.append(mk('div','modal-overlay'),c);document.body.append(m);go.focus();
   },
+  sorry:e=>e.mixed?'Timeline Studio was updated while this page was open. Reload the page, then try again.':'Could not load live editing. Check your connection, then reload the page.',
   shut(){const d=document.getElementById('share-dropdown');if(d)d.classList.add('hidden')},
   async share(ai){
-    try{await this.load()}catch(e){App.toast('Could not load live editing. Check your connection and try again.','error',5000);return}
+    try{await this.load()}catch(e){App.toast(this.sorry(e),'error',15000,'Reload',()=>location.reload());return}
     TLSLive[ai?'ai':'share']();
   },
   ai(){return this.share(true)},
