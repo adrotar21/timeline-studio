@@ -26,8 +26,10 @@ const _TIER_CONFIG_DEFAULTS={
     presenter_mode:0,show_float:0,
   },
   freeThemes:['warm','cool','light','midnight'],
-  variantMap:{boardroom_annual:'boardroom',execution_annual:'execution'},
 };
+/* The app's own code for checking and caching keys, taken from app.js */
+const appSrc=require('fs').readFileSync(require('path').join(__dirname,'../../app.js'),'utf8');
+const REAL=new Function('return {'+appSrc.slice(appSrc.indexOf('  _LICENSE_GRACE_MS:'),appSrc.indexOf('  async _recoverLicenseAsync(){'))+'}')();
 const ALL_FEATURES=Object.keys(_TIER_CONFIG_DEFAULTS.features);
 
 /* Deep clone that preserves Infinity (JSON.stringify turns Infinity→null) */
@@ -78,7 +80,6 @@ function makeApp(overrides={},extLS=null){
             tiers:mergedTiers,
             features:{..._TIER_CONFIG_DEFAULTS.features,...(parsed.features||{})},
             freeThemes:parsed.freeThemes||_TIER_CONFIG_DEFAULTS.freeThemes,
-            variantMap:{..._TIER_CONFIG_DEFAULTS.variantMap,...(parsed.variantMap||{})},
           };return;
         }
       }catch(e){}
@@ -113,15 +114,7 @@ function makeApp(overrides={},extLS=null){
       try{const raw=ls.getItem('tls3_license');if(raw){const lic=JSON.parse(raw);if(lic.valid&&lic.tier)return lic}}catch(e){}
       return null;
     },
-    _applyLicenseCache(lic){
-      if(lic.expiresAt&&new Date(lic.expiresAt)<new Date()){
-        this._resolvedTier='free';
-        this._clearLicenseStorage();return;
-      }
-      this._resolvedTier=lic.tier;
-      const age=Date.now()-new Date(lic.lastChecked||0).getTime();
-      if(age>3*24*60*60*1000)this._revalidateCalled=true;
-    },
+    ...REAL,_revalidateLicense(){this._revalidateCalled=true},
     _storeLicense(lic){
       try{ls.setItem('tls3_license',JSON.stringify(lic))}catch(e){}
     },
@@ -161,21 +154,6 @@ function makeApp(overrides={},extLS=null){
       return{displayName,badge,badgeClass,isLicensed:!!isLicensed,isExpired:!!isExpired,
         showKeyRow:!isLicensed,showFreeInfo:!isLicensed,detailsText,tierKey,displayTierKey};
     },
-    /* Activation response parser (no fetch) */
-    _parseActivationResponse(data,key){
-      if(!data.valid)return{success:false,error:data.error||data.message||(data.license_key&&data.license_key.status_formatted)||'Invalid license key'};
-      const lk=data.license_key||{};const meta=data.meta||{};
-      const variantName=(meta.variant_name||'').toLowerCase().replace(/\s+/g,'_');
-      const tier=this._tierConfig.variantMap[variantName]||'boardroom';
-      const lic={key,tier,valid:true,variant:variantName,
-        expiresAt:lk.expires_at||null,createdAt:lk.created_at||null,
-        lastChecked:new Date().toISOString(),
-        customerEmail:meta.customer_email||lk.customer_email||'',
-        customerName:meta.customer_name||'',
-        productName:meta.product_name||'',orderId:meta.order_id||null,
-        status:lk.status||'active'};
-      return{success:true,lic,tier};
-    },
     /* Menu gating logic (no DOM) — returns which items would be gated */
     _computeMenuGating(){
       if(!this._LICENSING_ENABLED)return{gated:[]};
@@ -214,8 +192,6 @@ function makeItems(n){return Array.from({length:n},(_,i)=>({id:'it'+i}))}
   assert('all 9 features defined',Object.keys(cfg.features).length,9);
   assert('all features rank 0 (unlocked)',Object.values(cfg.features).every(v=>v===0),true);
   assert('freeThemes includes all 4',cfg.freeThemes.length,4);
-  assert('variantMap boardroom_annual',cfg.variantMap.boardroom_annual,'boardroom');
-  assert('variantMap execution_annual',cfg.variantMap.execution_annual,'execution');
 
   /* localStorage override merges with defaults */
   const ov=makeApp();
@@ -419,37 +395,6 @@ function makeItems(n){return Array.from({length:n},(_,i)=>({id:'it'+i}))}
 }
 
 /* ═════════════════════════════════════════════════════════════════ */
-/* 6. License Activation Response Parsing                           */
-/* ═════════════════════════════════════════════════════════════════ */
-{
-  section('6. License Activation Response Parsing');
-  const app=makeApp();
-  const resp=app._parseActivationResponse({valid:true,license_key:{status:'active',created_at:'2026-01-01',expires_at:'2027-01-01'},meta:{variant_name:'Boardroom Annual',customer_email:'a@b.com',product_name:'TS Boardroom',order_id:123}},'MY-KEY');
-  assertT('valid response success',resp.success);
-  assert('variant mapped to tier','boardroom',resp.tier);
-  assert('lic.customerEmail','a@b.com',resp.lic.customerEmail);
-  assert('lic.productName','TS Boardroom',resp.lic.productName);
-  assert('lic.orderId',123,resp.lic.orderId);
-  assert('lic.status','active',resp.lic.status);
-  assert('lic.createdAt','2026-01-01',resp.lic.createdAt);
-
-  /* Unknown variant → defaults to boardroom */
-  const r2=app._parseActivationResponse({valid:true,license_key:{},meta:{variant_name:'Unknown Plan'}},'k');
-  assert('unknown variant defaults to boardroom','boardroom',r2.tier);
-
-  /* Invalid response */
-  const r3=app._parseActivationResponse({valid:false,error:'Key expired'},'k');
-  assertF('invalid response not success',r3.success);
-  assert('error message from data.error','Key expired',r3.error);
-
-  const r4=app._parseActivationResponse({valid:false,license_key:{status_formatted:'Disabled by admin'}},'k');
-  assert('error from status_formatted','Disabled by admin',r4.error);
-
-  const r5=app._parseActivationResponse({valid:false},'k');
-  assert('fallback error message','Invalid license key',r5.error);
-}
-
-/* ═════════════════════════════════════════════════════════════════ */
 /* 7. License Expiry & Staleness                                    */
 /* ═════════════════════════════════════════════════════════════════ */
 {
@@ -463,7 +408,13 @@ function makeItems(n){return Array.from({length:n},(_,i)=>({id:'it'+i}))}
   const app2=makeApp();
   app2._applyLicenseCache({valid:true,tier:'boardroom',expiresAt:'2020-01-01T00:00:00Z',lastChecked:new Date().toISOString()});
   assert('past expiry reverts to free','free',app2._resolvedTier);
-  assertT('past expiry clears storage',app2._clearStorageCalled);
+  assertF('but the key is kept, to ask again',app2._clearStorageCalled);
+  assertT('and it asks',app2._revalidateCalled);
+  const day=864e5,at=d=>new Date(Date.now()+d*day).toISOString(),fresh=new Date().toISOString();
+  const tier=o=>{const a=makeApp();a._applyLicenseCache({valid:true,tier:'boardroom',lastChecked:fresh,...o});return a._resolvedTier+(a._revalidateCalled?' asks':'')};
+  assert('renews, 2 days past its date: goes on while asking',tier({renews:true,expiresAt:at(-2)}),'boardroom asks');
+  assert('renews, 31 days past: Free until it can ask',tier({renews:true,expiresAt:at(-31)}),'free asks');
+  assert('was going to end, 1 day past: Free',tier({renews:false,expiresAt:at(-1)}),'free asks');
 
   /* Null expiry = perpetual */
   const app3=makeApp();
@@ -621,38 +572,12 @@ function makeItems(n){return Array.from({length:n},(_,i)=>({id:'it'+i}))}
 }
 
 /* ═════════════════════════════════════════════════════════════════ */
-/* 12. Project File License Embedding                               */
+/* 12. License Keys Stay Out of Files (the browser run in tests/license/e2e saves one) */
 /* ═════════════════════════════════════════════════════════════════ */
 {
-  section('12. Project File License Embedding');
-
-  /* _packProj strips _licenseKey */
-  const app=makeApp();
-  app.proj={swimlanes:[],items:[],_licenseKey:'SECRET'};
-  const packed=JSON.parse(JSON.stringify(app.proj));
-  delete packed._licenseKey;
-  assertT('packed has no _licenseKey',packed._licenseKey===undefined);
-
-  /* Save embeds _licenseKey from cached license */
-  const app2=makeApp();
-  app2._ls.setItem('tls3_license',JSON.stringify({valid:true,tier:'boardroom',key:'MY-KEY'}));
-  app2.proj={swimlanes:[],items:[]};
-  const lic=app2._readLicenseCache();
-  const saveData=JSON.parse(JSON.stringify(app2.proj));
-  if(lic&&lic.key)saveData._licenseKey=lic.key;
-  assert('save embeds _licenseKey','MY-KEY',saveData._licenseKey);
-  /* Clean up live proj */
-  delete app2.proj._licenseKey;
-  assertT('live proj cleaned',app2.proj._licenseKey===undefined);
-  assertT('serialized data has key',saveData._licenseKey==='MY-KEY');
-
-  /* No license → no _licenseKey */
-  const app3=makeApp();
-  app3.proj={swimlanes:[],items:[]};
-  const lic3=app3._readLicenseCache();
-  const save3=JSON.parse(JSON.stringify(app3.proj));
-  if(lic3&&lic3.key)save3._licenseKey=lic3.key;
-  assertT('no license: no _licenseKey',save3._licenseKey===undefined);
+  section('12. License Keys Stay Out of Files');
+  const uses=appSrc.split('\n').filter(l=>l.includes('_licenseKey'));
+  assertT('app.js only ever deletes _licenseKey',uses.length===2&&uses.every(l=>/^\s*delete p\._licenseKey;/.test(l)));
 }
 
 /* ═════════════════════════════════════════════════════════════════ */
@@ -663,8 +588,7 @@ function makeItems(n){return Array.from({length:n},(_,i)=>({id:'it'+i}))}
 
   /* Activate then deactivate — features stay available (rank 0) but limits enforced */
   const app=makeApp({_resolvedTier:'free'});
-  const resp=app._parseActivationResponse({valid:true,license_key:{status:'active'},meta:{variant_name:'boardroom_annual'}},'KEY');
-  app._storeLicense(resp.lic);app._resolvedTier=resp.tier;
+  app._storeLicense({key:'KEY',tier:'boardroom',valid:true});app._resolvedTier='boardroom';
   assertT('activated: themes allowed',app._checkTier('themes_all'));
   app._deactivateLicense();
   assertT('deactivated: themes still allowed (rank 0)',app._checkTier('themes_all'));
@@ -871,7 +795,7 @@ function makeItems(n){return Array.from({length:n},(_,i)=>({id:'it'+i}))}
   assertF('pre-activate (rank 1): themes blocked',app._checkTier('themes_all'));
 
   /* Simulate activation */
-  const resp=app._parseActivationResponse({valid:true,license_key:{status:'active'},meta:{variant_name:'boardroom_annual'}},'KEY');
+  const resp={lic:{key:'KEY',tier:'boardroom',valid:true},tier:'boardroom'};
   app._storeLicense(resp.lic);
   app._resolvedTier=resp.tier;
   assertT('post-activate: themes allowed',app._checkTier('themes_all'));
@@ -900,7 +824,7 @@ function makeItems(n){return Array.from({length:n},(_,i)=>({id:'it'+i}))}
   assertT('cycle-free: showKeyRow',s.showKeyRow);
 
   /* Activate */
-  const resp=app._parseActivationResponse({valid:true,license_key:{status:'active',expires_at:'2099-12-31'},meta:{variant_name:'boardroom_annual',customer_email:'test@test.com'}},'MY-KEY');
+  const resp={lic:{key:'MY-KEY',tier:'boardroom',valid:true,expiresAt:'2099-12-31',customerEmail:'test@test.com'},tier:'boardroom'};
   app._storeLicense(resp.lic);
   app._resolvedTier=resp.tier;
   s=app._computeLicenseUIState();

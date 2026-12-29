@@ -220,11 +220,10 @@ const _TIER_CONFIG_DEFAULTS={
     presenter_mode:0,show_float:0,
   },
   freeThemes:['warm','cool','light','midnight'],
-  variantMap:{boardroom_annual:'boardroom',execution_annual:'execution'},
 };
 
 const App={
-  _version:'0.52.1',
+  _version:'0.53.0',
   _LICENSING_ENABLED:true, /* Kill switch: set false to bypass all tier gating — flip to true when ready to enforce */
   _tierConfig:null,_resolvedTier:'free',
   proj:newProj(),sel:[],slSel:[],_slSelManual:[],undoStack:[],redoStack:[],
@@ -626,6 +625,7 @@ const App={
     }else{
     this._loadLicense();
     this._applyMenuGating();
+    this._licenseFromLink();
     }
     if(!await this._loadFromHash()){if(this._shareLoadFailed)this.proj=newProj();else this.loadAuto()}this.migrate();this._loadShortcuts();this._buildShortcutMap();
     try{this.panelCollapsed=localStorage.getItem('tls3_panelCollapsed')==='1';this.panelLocked=localStorage.getItem('tls3_panelLocked')==='1'}catch(e){}
@@ -728,6 +728,7 @@ const App={
   migrate(){
     this._cleanProj(this.proj);
     const p=this.proj;
+    delete p._licenseKey; /* files saved before v0.53.0 carried their author's license key */
     if(!p.timescale||!['days','weeks','months','quarters','years'].includes(p.timescale))p.timescale='months';
     if(!p.dateFormat)p.dateFormat='MMM D, YYYY';
     if(p.theme==='claude')p.theme='warm';if(p.theme==='default')p.theme='cool';if(!p.theme)p.theme='warm';if(p.autoRange==null)p.autoRange=true;
@@ -975,8 +976,8 @@ const App={
       if(parsed.tiers)for(const k in parsed.tiers){if(!mergedTiers[k])mergedTiers[k]=parsed.tiers[k]}
       /* Restore null limits (Infinity lost in JSON round-trip) */
       for(const k in mergedTiers)_fixLimits(mergedTiers[k],_TIER_CONFIG_DEFAULTS.tiers[k]);
-      this._tierConfig={tiers:mergedTiers,features:{..._TIER_CONFIG_DEFAULTS.features,...(parsed.features||{})},freeThemes:parsed.freeThemes||_TIER_CONFIG_DEFAULTS.freeThemes,variantMap:{..._TIER_CONFIG_DEFAULTS.variantMap,...(parsed.variantMap||{})}};return}}catch(e){}
-    this._tierConfig={tiers:{..._TIER_CONFIG_DEFAULTS.tiers},features:{..._TIER_CONFIG_DEFAULTS.features},freeThemes:[..._TIER_CONFIG_DEFAULTS.freeThemes],variantMap:{..._TIER_CONFIG_DEFAULTS.variantMap}};
+      this._tierConfig={tiers:mergedTiers,features:{..._TIER_CONFIG_DEFAULTS.features,...(parsed.features||{})},freeThemes:parsed.freeThemes||_TIER_CONFIG_DEFAULTS.freeThemes};return}}catch(e){}
+    this._tierConfig={tiers:{..._TIER_CONFIG_DEFAULTS.tiers},features:{..._TIER_CONFIG_DEFAULTS.features},freeThemes:[..._TIER_CONFIG_DEFAULTS.freeThemes]};
   },
   _checkTier(feature){
     if(!this._LICENSING_ENABLED)return true;
@@ -1040,101 +1041,85 @@ const App={
     try{const raw=localStorage.getItem('tls3_license');if(raw){const lic=JSON.parse(raw);if(lic.valid&&lic.tier)return lic}}catch(e){}
     return null;
   },
+  /* A plan is only taken away when the license service clearly says so. While it can't be asked (offline, an outage),
+     a plan that renews goes on for up to 30 days past its date, and one that was going to end just ends. The key is
+     kept either way, so the next start can ask again. */
+  _LICENSE_GRACE_MS:30*24*60*60*1000,
   _applyLicenseCache(lic){
-    if(lic.expiresAt&&new Date(lic.expiresAt)<new Date()){
-      this._resolvedTier='free';
-      this._clearLicenseStorage();return;
-    }
-    this._resolvedTier=lic.tier;
-    /* Background revalidate if stale (>3 days) */
+    const past=lic.expiresAt?Date.now()-new Date(lic.expiresAt).getTime():-1;
+    this._resolvedTier=past>0&&!(lic.renews&&past<this._LICENSE_GRACE_MS)?'free':lic.tier;
+    /* Ask again if stale (>3 days) or past its date: it was probably renewed */
     const age=Date.now()-new Date(lic.lastChecked||0).getTime();
-    if(age>3*24*60*60*1000)this._revalidateLicense(lic.key);
+    if(past>0||!(age<3*24*60*60*1000))this._revalidateLicense(lic.key);
   },
   async _recoverLicenseAsync(){
-    /* Try IndexedDB */
     const idbLic=await this._loadLicenseIDB();
+    if(this._readLicenseCache())return; /* a key was turned on meanwhile */
     if(idbLic&&idbLic.valid&&idbLic.tier){
-      this._applyLicenseCache(idbLic);
       try{localStorage.setItem('tls3_license',JSON.stringify(idbLic))}catch(e){}
+      this._applyLicenseCache(idbLic);
       this._populateLicenseSection();
-      return;
-    }
-    /* Try project file — license key embedded in proj._licenseKey */
-    if(this.proj&&this.proj._licenseKey){
-      this._activateLicense(this.proj._licenseKey);
     }
   },
 
-  /* Validate-only flow: never calls /activate, so no instance slots are burned.
-     Cache clears just mean re-entering the key — zero cost, unlimited activations. */
-  async _activateLicense(key){
+  /* License service: worker-license/. Preview copies of the app use its test copy (Stripe test mode). */
+  _licenseHost(){return location.hostname.endsWith('.timeline-studio-c9l.pages.dev')?'https://timeline-studio-license-test.adamjdrotar.workers.dev':'https://license.timelinestudio.io'},
+  /* {lic} if the key is good, {no:reason} if the service says it isn't, null if it couldn't be asked */
+  async _checkLicenseKey(key){
     try{
-      const res=await fetch('https://api.lemonsqueezy.com/v1/licenses/validate',{
-        method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},
-        body:JSON.stringify({license_key:key})
-      });
-      const data=await res.json();
-      console.log('[License] Validation response:',JSON.stringify(data,null,2));
-      if(data.valid){
-        const lk=data.license_key||{};const meta=data.meta||{};
-        const variantName=(meta.variant_name||'').toLowerCase().replace(/\s+/g,'_');
-        const tier=this._tierConfig.variantMap[variantName]||'boardroom';
-        const lic={
-          key,tier,valid:true,
-          variant:variantName,
-          expiresAt:lk.expires_at||null,
-          createdAt:lk.created_at||null,
-          lastChecked:new Date().toISOString(),
-          customerEmail:meta.customer_email||lk.customer_email||'',
-          customerName:meta.customer_name||'',
-          productName:meta.product_name||'',
-          orderId:meta.order_id||null,
-          status:lk.status||'active'
-        };
-        this._storeLicense(lic);
-        this._resolvedTier=tier;
-        this.toast('License activated! — '+this._tierLabel(),'success',3000);
-        /* Re-open Settings to refresh all gate visuals */
-        const modal=document.getElementById('settings-modal');
-        if(modal&&!modal.classList.contains('hidden')){modal.classList.add('hidden');this.showSettings();setTimeout(()=>{const s=document.getElementById('sect-license');if(s)s.scrollIntoView({behavior:'smooth',block:'start'})},100)}
-        else{this._populateLicenseSection()}
-      }else{
-        const msg=data.error||data.message||(data.license_key&&data.license_key.status_formatted)||'Invalid license key';
-        this.toast(msg,'error',4000);
-      }
-    }catch(e){
-      this.toast('Network error — check your connection and try again','error',4000);
-    }
+      const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),15000);
+      let res,d;
+      try{
+        res=await fetch(this._licenseHost()+'/v1/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key}),signal:ctl.signal});
+        d=await res.json();
+      }finally{clearTimeout(timer)}
+      if(!res.ok||!d||typeof d.valid!=='boolean')return null;
+      if(!d.valid)return{no:String(d.message||'This license key isn\u2019t valid')};
+      return{lic:{key:d.key||key,tier:this._tierConfig.tiers[d.tier]?d.tier:'boardroom',valid:true,expiresAt:d.expiresAt||null,createdAt:d.createdAt||null,
+        renews:!!d.renews,trial:!!d.trial,customerEmail:d.email||'',productName:d.product||'',lastChecked:new Date().toISOString()}};
+    }catch(e){return null}
   },
-
-  async _revalidateLicense(key){
-    try{
-      const res=await fetch('https://api.lemonsqueezy.com/v1/licenses/validate',{
-        method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},
-        body:JSON.stringify({license_key:key})
-      });
-      const data=await res.json();
-      if(data.valid){
-        const raw=localStorage.getItem('tls3_license');
-        if(raw){const lic=JSON.parse(raw);const lk=data.license_key||{};const meta=data.meta||{};lic.lastChecked=new Date().toISOString();if(lk.expires_at)lic.expiresAt=lk.expires_at;if(lk.created_at)lic.createdAt=lk.created_at;if(lk.status)lic.status=lk.status;if(meta.product_name)lic.productName=meta.product_name;if(meta.order_id)lic.orderId=meta.order_id;this._storeLicense(lic)}
-      }else{
-        /* License revoked or expired server-side */
-        this._clearLicenseStorage();
-        this._resolvedTier='free';
-        this.toast('License is no longer valid — reverted to '+this._tierLabel(),'error',5000);
-        if(document.getElementById('settings-modal')&&!document.getElementById('settings-modal').classList.contains('hidden'))this._populateLicenseSection();
-      }
-    }catch(e){/* Network failure — keep cached tier (grace period) */}
-  },
-
-  async _deactivateLicense(){
-    this._clearLicenseStorage();
-    this._resolvedTier='free';
-    this.toast('License deactivated','info',3000);
-    /* Re-open Settings to re-render all gate visuals (theme cards, sched cards, badges) */
+  /* Open Settings again to redraw what the plan changes (theme cards, scheduling cards, badges) */
+  _refreshLicenseUI(){
     const modal=document.getElementById('settings-modal');
     if(modal&&!modal.classList.contains('hidden')){modal.classList.add('hidden');this.showSettings();setTimeout(()=>{const s=document.getElementById('sect-license');if(s)s.scrollIntoView({behavior:'smooth',block:'start'})},100)}
     else{this._populateLicenseSection()}
+  },
+  /* One key works in any number of browsers. Clearing a browser only means entering it again. */
+  async _activateLicense(key){
+    const r=await this._checkLicenseKey(key);
+    if(!r){this.toast('Couldn\u2019t reach the license service. Check your connection and try again.','error',5000);return false}
+    if(r.no){this.toast(r.no,'error',5000);return false}
+    this._storeLicense(r.lic);
+    this._resolvedTier=r.lic.tier;
+    this.toast('License activated! \u2014 '+this._tierLabel(),'success',3000);
+    this._refreshLicenseUI();
+    return true;
+  },
+  /* From the thank-you page or the email: ...#license=KEY */
+  _licenseFromLink(){
+    const m=/^#license=([\w-]{10,60})$/.exec(location.hash);if(!m)return;
+    history.replaceState(null,'',location.pathname+location.search);
+    this._activateLicense(m[1]);
+  },
+
+  async _revalidateLicense(key){
+    const r=await this._checkLicenseKey(key);
+    if(!r)return; /* couldn't ask: leave the plan as it is */
+    const now=this._readLicenseCache();if(!now||now.key!==key)return; /* changed or removed meanwhile */
+    const dev=localStorage.getItem('tls3_devTier');
+    if(r.lic){this._storeLicense(r.lic);if(!dev)this._resolvedTier=r.lic.tier;this._populateLicenseSection();return}
+    this._clearLicenseStorage();
+    if(!dev)this._resolvedTier='free';
+    this.toast(r.no+' You\u2019re on the Free plan now. Your timelines are not affected.','error',8000);
+    this._refreshLicenseUI();
+  },
+
+  _deactivateLicense(){
+    this._clearLicenseStorage();
+    this._resolvedTier='free';
+    this.toast('License deactivated','info',3000);
+    this._refreshLicenseUI();
   },
 
   /* ── License storage: localStorage + IndexedDB redundancy ── */
@@ -1175,7 +1160,7 @@ const App={
     /* Badge */
     if(this.$.lic_badge){
       this.$.lic_badge.className='license-badge';
-      if(isExpired){this.$.lic_badge.textContent='Expired';this.$.lic_badge.classList.add('license-badge-expired')}
+      if(isExpired&&this._resolvedTier!==lic.tier){this.$.lic_badge.textContent='Expired';this.$.lic_badge.classList.add('license-badge-expired')}
       else if(isLicensed){this.$.lic_badge.textContent='Active';this.$.lic_badge.classList.add('license-badge-active')}
       else{this.$.lic_badge.textContent='Free';this.$.lic_badge.classList.add('license-badge-free')}
     }
@@ -1205,9 +1190,8 @@ const App={
           html+=' <span class="lic-key-toggle" id="lic-key-toggle">show</span></div>';
         }
         if(lic.createdAt){const d=new Date(lic.createdAt);html+='<div class="lic-detail-row">Purchased: '+d.toLocaleDateString(undefined,dfmt)+'</div>'}
-        if(lic.expiresAt){const d=new Date(lic.expiresAt);const daysLeft=Math.ceil((d-new Date())/(1000*60*60*24));const daysStr=daysLeft>0?'('+daysLeft+' days)':daysLeft===0?'(today)':'(expired)';html+='<div class="lic-detail-row">Expires: '+d.toLocaleDateString(undefined,dfmt)+' <span style="opacity:.6">'+daysStr+'</span></div>'}
+        if(lic.expiresAt){const d=new Date(lic.expiresAt);const daysLeft=Math.ceil((d-new Date())/(1000*60*60*24));const daysStr=daysLeft>0?'('+daysLeft+' days)':daysLeft===0?'(today)':'(expired)';html+='<div class="lic-detail-row">'+(lic.trial&&lic.renews?'Free trial until':lic.renews?'Renews':'Ends')+': '+d.toLocaleDateString(undefined,dfmt)+' <span style="opacity:.6">'+daysStr+'</span></div>'}
         else{html+='<div class="lic-detail-row">Expires: Never</div>'}
-        if(lic.orderId)html+='<div class="lic-detail-row">Order: #'+U.esc(String(lic.orderId))+'</div>';
         if(lic.lastChecked){const d=new Date(lic.lastChecked);html+='<div class="lic-detail-row" style="margin-top:4px;font-size:10px;opacity:.7">Last verified: '+d.toLocaleDateString(undefined,dfmt)+'</div>'}
       }
       this.$.lic_details_full.innerHTML=html;
@@ -1258,25 +1242,12 @@ const App={
       row.appendChild(lbl);row.appendChild(sel);feats.appendChild(row);
     });
     /* Variant mapping */
-    this._renderDevVariants();
+    
     /* Current state */
     this._updateDevState();
     /* Storage inspector (re-render if expanded) */
     if(this._devStorageExpanded)this._renderDevStorage();
     modal.classList.remove('hidden');
-  },
-  _renderDevVariants(){
-    const wrap=document.getElementById('dev-variants');if(!wrap)return;wrap.innerHTML='';
-    const cfg=this._tierConfig;const tierKeys=Object.keys(cfg.tiers);
-    Object.entries(cfg.variantMap).forEach(([vname,tier])=>{
-      const row=document.createElement('div');row.className='dev-var-row';
-      const inp=document.createElement('input');inp.type='text';inp.className='form-input';inp.value=vname;inp.placeholder='variant_name';inp.dataset.origKey=vname;
-      const arrow=document.createElement('span');arrow.textContent=' \u2192 ';arrow.style.cssText='color:var(--tx3);flex-shrink:0';
-      const sel=document.createElement('select');sel.className='form-input';
-      tierKeys.forEach(k=>{const o=document.createElement('option');o.value=k;o.textContent=cfg.tiers[k].label;if(k===tier)o.selected=true;sel.appendChild(o)});
-      const del=document.createElement('span');del.className='dev-var-del';del.textContent='\u00d7';del.title='Remove this mapping';del.onclick=()=>row.remove();
-      row.appendChild(inp);row.appendChild(arrow);row.appendChild(sel);row.appendChild(del);wrap.appendChild(row);
-    });
   },
   _updateDevState(){
     const el=document.getElementById('dev-state');if(!el)return;
@@ -1286,7 +1257,7 @@ const App={
     const lines=[
       {k:'Resolved Tier',v:this._resolvedTier,h:'The tier the app is currently using for all feature/limit checks'},
       {k:'Kill Switch',v:this._LICENSING_ENABLED?'ON (gating active)':'OFF (all features open)',h:'Whether _checkTier() and _checkLimit() actually enforce gates'},
-      {k:'License Cached',v:lic?'Yes \u2014 '+U.esc(lic.tier)+(ago!==null?' (last validated '+ago+'h ago)':''):'No license stored',h:'Whether a Lemon Squeezy license is saved in localStorage'},
+      {k:'License Cached',v:lic?'Yes \u2014 '+U.esc(lic.tier)+(ago!==null?' (last validated '+ago+'h ago)':''):'No license stored',h:'Whether a license is saved in localStorage'},
       {k:'Dev Override',v:devOverride||'None',h:'If set, bypasses the license and forces this tier (from Simulate Tier above)'},
     ];
     el.innerHTML=lines.map(l=>'<div class="dev-state-row"><span class="dev-state-key" title="'+U.esc(l.h)+'">'+U.esc(l.k)+'</span> <b>'+U.esc(l.v)+'</b></div>').join('');
@@ -1304,14 +1275,6 @@ const App={
     document.querySelectorAll('#dev-features select[data-feat]').forEach(sel=>{
       cfg.features[sel.dataset.feat]=parseInt(sel.value)||0;
     });
-    /* Variant mapping */
-    const newMap={};
-    document.querySelectorAll('#dev-variants .dev-var-row').forEach(row=>{
-      const vname=row.querySelector('input').value.trim();
-      const tier=row.querySelector('select').value;
-      if(vname)newMap[vname]=tier;
-    });
-    cfg.variantMap=newMap;
     /* Simulate tier */
     const selRadio=document.querySelector('input[name="dev-tier"]:checked');
     const devTier=selRadio?selRadio.value:'';
@@ -1335,7 +1298,7 @@ const App={
     /* Build a clean JSON that can be pasted into _TIER_CONFIG_DEFAULTS */
     const out={
       _LICENSING_ENABLED:this._LICENSING_ENABLED,
-      tiers:{},features:{...cfg.features},freeThemes:[...cfg.freeThemes],variantMap:{...cfg.variantMap}
+      tiers:{},features:{...cfg.features},freeThemes:[...cfg.freeThemes]
     };
     Object.entries(cfg.tiers).forEach(([k,v])=>{out.tiers[k]={rank:v.rank,label:v.label,limits:{swimlanes:v.limits.swimlanes===Infinity?'Infinity':v.limits.swimlanes,items:v.limits.items===Infinity?'Infinity':v.limits.items}}});
     const json=JSON.stringify(out,null,2);
@@ -1371,7 +1334,7 @@ const App={
     },
     licensing:{
       label:'Licensing',
-      help:'License state and tier configuration. <code>tls3_license</code> caches your Lemon Squeezy license (validated via API, re-checked every 3 days, grace period of 30 days offline). <code>tls3_devTier</code> is the Dev Panel tier override \u2014 when set, it bypasses the real license and forces a tier. <code>tls3_tierConfig</code> stores custom gate/limit config from the Dev Panel. Clearing licensing keys reverts to the free tier.'
+      help:'License state and tier configuration. <code>tls3_license</code> caches your license (checked with the license service every 3 days; without a connection it goes on for up to 30 days past its renewal date). <code>tls3_devTier</code> is the Dev Panel tier override \u2014 when set, it bypasses the real license and forces a tier. <code>tls3_tierConfig</code> stores custom gate/limit config from the Dev Panel. Clearing licensing keys reverts to the free tier.'
     }
   },
   _devStorageExpanded:false,
@@ -1494,7 +1457,7 @@ const App={
     return h;
   },
   async _renderDevIDB(el){
-    el.innerHTML='<div class="dev-cat-hdr">IndexedDB Backup</div><div class="dev-cat-help">Redundant license storage in IndexedDB (<code>tls3_handles</code> database). Provides 3-layer recovery: if localStorage is cleared (e.g., browser cleanup), the app checks IndexedDB, then the project file\'s embedded <code>_licenseKey</code>. The <code>recentFiles</code> store holds file handles for the MRU list.</div><div style="font-size:11px;color:var(--tx3);font-family:var(--mono)">Loading…</div>';
+    el.innerHTML='<div class="dev-cat-hdr">IndexedDB Backup</div><div class="dev-cat-help">Redundant license storage in IndexedDB (<code>tls3_handles</code> database). If localStorage is cleared (e.g., browser cleanup), the app restores the license from here. The <code>recentFiles</code> store holds file handles for the MRU list.</div><div style="font-size:11px;color:var(--tx3);font-family:var(--mono)">Loading…</div>';
     try{
       const db=await this._openHandleDB();
       /* License backup */
@@ -1507,7 +1470,7 @@ const App={
       const count=await new Promise((r,j)=>{countReq.onsuccess=()=>r(countReq.result);countReq.onerror=j});
       db.close();
       let rows='<div class="dev-cat-hdr">IndexedDB Backup</div>';
-      rows+='<div class="dev-cat-help">Redundant license storage in IndexedDB (<code>tls3_handles</code> database). Provides 3-layer recovery: if localStorage is cleared (e.g., browser cleanup), the app checks IndexedDB, then the project file\'s embedded <code>_licenseKey</code>. The <code>recentFiles</code> store holds file handles for the MRU list.</div>';
+      rows+='<div class="dev-cat-help">Redundant license storage in IndexedDB (<code>tls3_handles</code> database). If localStorage is cleared (e.g., browser cleanup), the app restores the license from here. The <code>recentFiles</code> store holds file handles for the MRU list.</div>';
       rows+='<div class="dev-idb-row"><span>License Backup: <b>'+(lic?'Present ('+U.esc(lic.tier||'?')+')':'Absent')+'</b></span>';
       if(lic)rows+='<button class="dev-storage-btn danger" id="dev-idb-clear-lic">Clear</button>';
       rows+='</div>';
@@ -1526,13 +1489,7 @@ const App={
   _fmtBytes(b){if(b<1024)return b+'B';if(b<1048576)return(b/1024).toFixed(1)+'KB';return(b/1048576).toFixed(1)+'MB'},
 
   async saveFile(saveAs=false){
-    /* Embed license key in local project file for cache-clear recovery */
-    const licRaw=localStorage.getItem('tls3_license');
-    if(licRaw){try{const lic=JSON.parse(licRaw);if(lic.key)this.proj._licenseKey=lic.key}catch(e){}}
-    else delete this.proj._licenseKey;
     const data=JSON.stringify(this.proj,null,2);
-    /* Clean up: don't keep _licenseKey in live proj object beyond serialization */
-    delete this.proj._licenseKey;
     /* F53: Try stored handle if no active handle (auto-reconnect on Ctrl+S) */
     if(!saveAs&&!this._fileHandle){const stored=await this._loadHandle();if(stored){try{const perm=await stored.requestPermission({mode:'readwrite'});if(perm==='granted')this._fileHandle=stored;else this._clearHandle()}catch(e){this._clearHandle()}}}
     if(!saveAs&&this._fileHandle){try{/* Fix D: stale file check before overwrite */if(this._fileLastModified){try{const chk=await this._fileHandle.getFile();if(chk.lastModified!==this._fileLastModified){if(!confirm('This file was modified outside this tab (possibly by another tab or program). Overwrite with your version?'))return}}catch(e){}}const w=await this._fileHandle.createWritable();await w.write(data);await w.close();try{const saved=await this._fileHandle.getFile();this._fileLastModified=saved.lastModified}catch(e){}this.markClean();this.toast('Saved!');this.autoSave();try{localStorage.setItem('tls3_fileName',this._fileHandle.name)}catch(e){}this._updateFileIndicator();this._updateMRU(this._fileHandle,this._fileHandle.name,this.proj.name);return}catch(e){}}
@@ -2568,7 +2525,6 @@ const App={
     on('btn-lic-refresh',()=>{const lic=this._readLicenseCache();if(!lic||!lic.key)return;this.toast('Refreshing license…','info',2000);this._activateLicense(lic.key)});
     on('dev-apply',()=>this._applyDevPanel());on('dev-reset',()=>this._resetDevPanel());on('dev-copy-config',()=>this._copyDevConfig());
     on('dev-storage-toggle',()=>this._toggleDevStorage());
-    on('dev-add-variant',()=>{const wrap=document.getElementById('dev-variants');if(!wrap)return;const cfg=this._tierConfig;const tierKeys=Object.keys(cfg.tiers);const row=document.createElement('div');row.className='dev-var-row';const inp=document.createElement('input');inp.type='text';inp.className='form-input';inp.placeholder='variant_name';const arrow=document.createElement('span');arrow.textContent=' \u2192 ';arrow.style.cssText='color:var(--tx3);flex-shrink:0';const sel=document.createElement('select');sel.className='form-input';tierKeys.forEach(k=>{const o=document.createElement('option');o.value=k;o.textContent=cfg.tiers[k].label;sel.appendChild(o)});const del=document.createElement('span');del.className='dev-var-del';del.textContent='\u00d7';del.title='Remove this mapping';del.onclick=()=>row.remove();row.appendChild(inp);row.appendChild(arrow);row.appendChild(sel);row.appendChild(del);wrap.appendChild(row)});
     on('btn-sched-apply',()=>this.applyScheduleTransition());
     on('btn-sched-pin-all',()=>this.pinAllAndStayManual());
     // Draggable transition modal
@@ -8051,7 +8007,7 @@ document.addEventListener('DOMContentLoaded',()=>App.init());
 const LiveLoader={
   /* The same in every file of FILES (tests/live/test_live_build.js checks). Change it whenever one of them changes: a page
      that was open during an update then asks for a reload instead of mixing old and new parts. */
-  BUILD:'2026-12-29d',
+  BUILD:'2026-12-29e',
   HOSTS_LIVE:['app.timelinestudio.io'],
   /* Work with an AI. Empty AI_HOSTS and push to take it out of the public app; live editing stays.
      (To stop only the connector, at once: variable PAUSED = 1 on the Worker timeline-studio-ai.) */
