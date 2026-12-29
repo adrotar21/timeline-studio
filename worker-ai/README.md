@@ -28,8 +28,8 @@ A timeline whose text is longer than 70,000 characters (about 400 items) comes i
 
 ## Build label
 
-`BUILD` in app.js, live/ and ai/ must be the same everywhere and change with every release that touches one of those
-files (`node tests/live/test_live_build.js` checks that they match). A page left open during an update then asks for a
+`BUILD` in app.js, live/ and ai/ and the two `?v=` in index.html must be the same everywhere and change with every release
+of the app (`node tests/live/test_live_build.js` checks that they match). A page left open during an update then asks for a
 reload, instead of mixing old and new parts.
 
 ## The Worker

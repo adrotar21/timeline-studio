@@ -8128,7 +8128,8 @@ const LiveLoader={
   load(){
     if(!this._p){
       const add=(tag,o)=>new Promise((ok,no)=>{const e=Object.assign(document.createElement(tag),o);e.onload=ok;e.onerror=()=>no(new Error('load failed'));document.head.appendChild(e)});
-      this._p=(async()=>{await add('link',{rel:'stylesheet',href:'live/live.css'});for(const f of this.FILES)await add('script',{src:f});
+      const v='?v='+this.BUILD;/* browsers keep files for hours: a new address per release, so old and new parts never mix */
+      this._p=(async()=>{await add('link',{rel:'stylesheet',href:'live/live.css'+v});for(const f of this.FILES)await add('script',{src:f+v});
         if([window.TLSLiveCore,window.TLSLive,window.TLSAI,window.TLSLiveAI].some(x=>!x||x.BUILD!==this.BUILD))throw Object.assign(new Error('mixed'),{mixed:true})})();
       this._p.catch(()=>{this._p=null});
     }

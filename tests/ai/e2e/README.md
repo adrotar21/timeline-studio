@@ -8,6 +8,7 @@
 - `release.mjs`: the release set-up: the relay's private door, the connector as a Worker of its own, limits, off switches (first: `node worker-ai/build.mjs release dist/ai-release.mjs`)
 - `person.mjs`: what a person sees when something fails while going through suggestions
 - `errors.mjs`: what an AI is told, for every way a call can fail
+- `cached.mjs`: a browser that visited just before a release and keeps files for hours gets all new parts (needs v0.51.1 in /tmp/v511/)
 - `mix.mjs`: a page left open during an update
 - `fuzz-real.mjs`: draws the list 1,500 times while the timeline changes underneath
 - `big.mjs`: large timelines in parts
