@@ -7,6 +7,7 @@ It runs only in the Cloudflare preview of the branch `feature/ai-connector`:
 
 - Trial copy of the app: `https://feature-ai-connector.timeline-studio-c9l.pages.dev/`
 - Connector, for AI tools: the same address with `/mcp`
+- A made-up plan to try it with: the same address with `/sample`
 - A page that checks the connector without an AI tool: the same address with `/connector`
 
 `_worker.js` and `_routes.json` in the main folder make the preview run it. **Don't merge them into master**: the

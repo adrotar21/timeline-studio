@@ -152,6 +152,8 @@ const rpc=async(method,params)=>{const r=await fetch('/mcp',{method:'POST',heade
 const run=f=>async()=>{const o=$('o'),t=performance.now();o.hidden=false;o.textContent='…';try{o.textContent=await f()+'\\n\\n('+Math.round(performance.now()-t)+' ms)'}catch(e){o.textContent='Did not work: '+e.message}};
 const call=(name,a)=>rpc('tools/call',{name,arguments:{link:$('l').value.trim(),...a}}).then(r=>r.content.map(x=>x.text).join('\\n'));
 $('t').onclick=run(async()=>(await rpc('tools/list',{})).tools.map(t=>t.name+': '+t.title).join('\\n'));$('r').onclick=run(()=>call('read_timeline'));$('g').onclick=run(()=>call('suggest_changes',JSON.parse($('s').value)));$('c').onclick=run(()=>call('check_suggestions'));`;
+/* A made-up plan to try it with: opens as a copy in the trial app, like any "Send a copy" link */
+const SAMPLE = '/#p=dZVdj6M2FIb_inV6sVvJSNjkC9-FzEy3UretmtFKVTUXZ-AkWDEQ2SbRzij_vYKEfEByhbCM_Zz3fc_hE36AijiUoGCB77pkCyzIInuiomJfC8woqLe_AocKFLxajQY4eAcK9kQbBxwQFMhQTgIhAzECDu_HhWkQjoKwWUALaoXGEYcPUELOOCxB_fcJGhTkezhe_w1ttkdLwCEFBb_IxfhlugAOOSgRhQd-3O-6_ctq5a_3i2T6MpkP9u_wtP8HGp2h11XZfTFJRov46os3Dr9fuERTKCjw6DanI75XdekZlhnLq9rpcg0c3LkIZ0GFHNxAELooIoJwBhyyGpScdIU-zybzBDhsQU3Do9J_W_0T2TLHvDm4BgVVGXiL6Qa6wnJ5Aiy0Ieerkk6USeCw2BpiaWulYxkZvSNL2QBXcMiu2MS4k2YRRrFM4A5M2Vz5SiWrS-0dW9mqYD4n5urt1miyj3mjoaAJlWnOUjT63XbW3BLKi6BHxNmtoDIIxydBRdwJKuLnpEnO08XNTqyXJXAwa1Ct3U1139GmtWMJGXNmdXfM_w0_iKFZV1b7vGC-Lq8C4B4GYNIPgIxPvKNxP7lbUHI8pHqkqJNDyrkh65mp1jodsIm-lqKvpZBdOMccsqLp8spuulDMRCLbfmlnQVWwvza4quyFJ3qQyK5V2coSfdAATF7HUAYi7m58SWbjMAQOunldGVzfuOruuXpu_Dse_qnXuWeZ1TtiGXpkaWUMpdfJa-dFz8lj444eJu-uWufp0qj1bKhE9k-tPx66ubvj5lPDaPCdzFXWzoR9P-W4TygnJ8IoOlHNZZRM5ZDqTPHIw9cGlnlyfsBxY190nHC3U6S1z3m0t00ZDe3rR2nYr9fQbxy-tce1_6_caucLdOwJfwKH-VUbttIk_QU3B-VtTc2tbTxoz_4ltF96Rxz9F5cjLgvnI9447DTt3bm63V6cpPuDMGv-lKkl9JQdjTNLj54cqM9m2KnPA2_6oX3usFlNWxNKXegPyuBwaG5Iq62mbO5BiWk8G4dxHM9iIQ7_Aw';
 const page = (body, type) => new Response(body, { headers: { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" } });
 
 export default {
@@ -159,6 +161,7 @@ export default {
     const url = new URL(request.url), at = url.pathname;
     if (at === '/connector') return page(PAGE, 'text/html');
     if (at === '/connector-check.js') return page(CHECK, 'text/javascript');
+    if (at === '/sample') return new Response(null, { status: 302, headers: { Location: SAMPLE, 'Cache-Control': 'no-store' } });
     if (at !== '/mcp') return env.ASSETS ? env.ASSETS.fetch(request) : new Response(null, { status: 404 });   // the trial copy of the app
     // AI tools call from their own servers or apps and send no Origin. Of all websites, only this one may call.
     const from = request.headers.get('Origin');
