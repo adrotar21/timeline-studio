@@ -221,7 +221,7 @@ const _TIER_CONFIG_DEFAULTS={
 };
 
 const App={
-  _version:'0.51.0',
+  _version:'0.51.1',
   _LICENSING_ENABLED:true, /* Kill switch: set false to bypass all tier gating — flip to true when ready to enforce */
   _tierConfig:null,_resolvedTier:'free',
   proj:newProj(),sel:[],slSel:[],_slSelManual:[],undoStack:[],redoStack:[],
@@ -926,6 +926,8 @@ const App={
       if(!json)throw new Error('decompress failed');
       const parsed=JSON.parse(json);
       this.proj=_skDec(parsed);
+      /* Links made before v0.51.1 left the icon out when it was a diamond, and only then for items made in the app */
+      for(const it of this.proj.items||[])if(it&&typeof it==='object'&&!it.iconType)it.iconType='diamond';
       /* F56: Check if this is a local MRU open (not a remote share link) */
       const params=new URLSearchParams(location.search);
       let mruFile=params.get('mruFile');
@@ -1563,7 +1565,7 @@ const App={
       if(it.showEndDate===false)delete it.showEndDate;
       if(it.showDuration===false)delete it.showDuration;
       if(it.showOwner===false)delete it.showOwner;
-      if(!it.iconType||it.iconType==='diamond')delete it.iconType;
+      if(!it.iconType)it.iconType='triangle'; // always in the link: a missing icon means a link from before v0.51.1 (see _loadFromHash)
       if(!it.durationFmt||it.durationFmt==='days')delete it.durationFmt;
       if(!it.labelPosition||it.labelPosition==='right')delete it.labelPosition;
       if(it.vLine){
