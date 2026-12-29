@@ -79,6 +79,16 @@
       </div>
     </div>
     <div class="toolbar-right">
+      <!-- AI and sharing: shown by LiveLoader.menu(), only where live timelines exist -->
+      <button class="tg-ai hidden" id="btn-ai" data-tooltip="Work with an AI: Claude, Codex, ChatGPT or Grok suggests changes, you accept or skip them"><span class="tg-ic">✨</span><span class="tg-tx">AI</span></button>
+      <div class="save-btn-group hidden" id="share-group">
+        <button class="tg-share" id="btn-share-menu" data-tooltip="Edit together or send a copy"><svg width="13" height="13" viewBox="0 0 24 24" fill="none"><circle cx="9" cy="8" r="4" stroke="currentColor" stroke-width="2.2"/><path d="M2 21a7 7 0 0114 0M17 4.5a4 4 0 010 7M19 15a7 7 0 013 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span class="tg-tx">Share</span></button>
+        <div class="save-dropdown tg-menu hidden" id="share-dropdown">
+          <div class="save-dd-item" id="btn-top-live"><span>👥</span><div><b>Edit together…</b><small>One live timeline that everyone with the link can edit</small></div></div>
+          <div class="save-dd-item" id="btn-top-copy"><span>📄</span><div><b>Send a copy…</b><small>They get their own copy. Changes don't come back</small></div></div>
+        </div>
+      </div>
+      <div class="toolbar-separator tg-sep hidden"></div>
       <!-- View dropdown -->
       <div class="save-btn-group">
         <button class="toolbar-btn" id="btn-view-menu" data-tooltip="View options">

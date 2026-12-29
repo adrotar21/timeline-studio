@@ -18,9 +18,9 @@ let L,H,map,sets=[],open=false,hover='';
 const waiting=()=>sets.reduce((n,s)=>n+s.ch.filter((c,i)=>c&&!s.done[i]).length,0);
 
 function start(l,h){
-  L=l;H=h;if(L.view)return;map=L.model.doc.getMap('ai');L.ai={draw,connect};
-  const b=H.btn('lv-ai-pill hidden','',e=>{e.stopPropagation();open=!open;panel()});b.id='lv-ai-pill';document.body.append(b);
+  L=l;H=h;if(L.view)return;map=L.model.doc.getMap('ai');L.ai={draw,connect,toggle:()=>{open=!open;panel()}};
   map.observe(()=>{clearTimeout(L.ait);L.ait=setTimeout(read,60)});read();
+  if(L.aiFirst){L.aiFirst=false;open=true;panel();connect(true)}
 }
 const unseal=async v=>{if(!(v instanceof Uint8Array)||v.byteLength>80000)return null;try{return JSON.parse(td.decode(await L.crypt.unsealHist(v)))}catch(e){return null}};
 async function read(){
@@ -35,7 +35,9 @@ async function read(){
   L.aiSeen=true;pill();panel();draw();
 }
 const decide=(s,list,y)=>Promise.all(list.map(async i=>['d'+s.k.slice(1)+':'+i,await L.crypt.sealHist(te.encode(JSON.stringify({y:y?1:0,n:L.me.name,u:H.myId(),t:Date.now()})))])).then(r=>L.model.doc.transact(()=>{for(const[k,v]of r)if(!map.has(k))map.set(k,v)},'stamp'));
-function pill(){const b=document.getElementById('lv-ai-pill'),n=waiting();if(!b)return;b.classList.toggle('hidden',!n&&!open);b.textContent='✨ Review '+(n?n+(n===1?' suggestion':' suggestions'):'');b.dataset.tooltip='Changes an AI suggests. Nothing happens until you accept them.'}
+/* The AI button in the top bar says when something waits */
+function pill(){const b=document.getElementById('btn-ai'),n=waiting();if(!b)return;b.classList.toggle('wait',!!n);b.classList.toggle('on',open);b.setAttribute('aria-expanded',open);b.textContent='';b.append(H.el('span','tg-ic','✨'),H.el('span','tg-tx',n?'Review':'AI'));if(n)b.append(H.el('span','tg-n',String(n)));
+  b.dataset.tooltip=n?n+(n===1?' change':' changes')+' suggested by an AI. Nothing happens until you accept it.':'Suggestions from an AI, and how to connect one'}
 
 /* ── In plain words ──────────────────────────────────────────────────── */
 const KINDS={lane:'lane',sub:'sub-lane',hol:'holiday',set:'setting',view:'saved view'};
@@ -252,10 +254,11 @@ function panel(){
   const{el,btn}=H;p=el('aside','lv-ai');p.id='lv-ai';p.setAttribute('aria-label','Suggestions from an AI');
   const h=el('div','lv-ai-h');h.append(el('b','','Suggestions'),btn('modal-close','×',()=>{open=false;panel()}));p.append(h);
   const cur=sets.filter(s=>s.ch.some((c,i)=>c&&!s.done[i])),old=sets.filter(s=>!cur.includes(s));
-  if(!cur.length)p.append(el('p','lv-note',sets.length?'All done. Nothing is waiting.':'None yet.'));
+  if(!cur.length)p.append(el('p','lv-ai-none',sets.length?'All done. Nothing is waiting.':'Nothing here yet. When an AI suggests changes, you accept or skip them here.'));
+  if(!cur.length)p.append(asking());
   for(const s of cur)p.append(card(s));
   if(old.length){p.append(el('div','lv-h lv-h2','Earlier'));for(const s of old.slice(0,8)){const y=s.done.filter(d=>d&&d.y).length,n=s.done.filter(d=>d&&!d.y).length;const r=el('div','lv-note');r.append(el('b','',s.by),': '+(s.sum||'')+' ('+y+' accepted, '+n+' skipped)');p.append(r)}}
-  const f=el('div','lv-ai-f');f.append(btn('lv-text','Work with an AI',connect));p.append(f);
+  if(cur.length){const f=el('div','lv-ai-f');f.append(btn('lv-text','Ask for more, or connect another AI',()=>connect()));p.append(f)}
   document.body.append(p);p.scrollTop=top;draw();
 }
 /* Taking something away, changing how dates are worked out, or changing what someone else has changed since is never part of "accept all" */
@@ -315,21 +318,36 @@ function draw(){
 
 /* ── Setting it up ───────────────────────────────────────────────────── */
 const enc=encodeURIComponent;
+/* Codex has no link that adds a connector, only one that starts a chat with text in it. So Codex is asked to add it,
+   and asks the person before it changes its own settings. */
+const codex=t=>'codex://new?prompt='+enc(t);
+const setup=()=>'Add the Timeline Studio connector to my Codex settings. Run this command:\n\ncodex mcp add timeline-studio --url '+CONNECTOR+'\n\nIf that command is not available, add these two lines to config.toml in my Codex home folder (usually ~/.codex) and leave everything else in it as it is:\n\n[mcp_servers.timeline-studio]\nurl = "'+CONNECTOR+'"\n\nIf timeline-studio is already there, only correct its address. Then tell me to restart the app.';
+/* A link to an app, not a page: without leaving this one */
+const launch=u=>{if(/^https:/.test(u)){window.open(u,'_blank','noopener');return}const a=H.el('a');a.href=u;a.style.display='none';document.body.append(a);a.click();a.remove()};
+const request=()=>'Update my live timeline from the latest messages in [Slack channel, document or email]. Use the Timeline Studio connector, don\'t open the link in a browser. Timeline: '+H.editLink();
+/* In the panel when nothing waits: the next request */
+function asking(){
+  const{el,btn}=H,d=el('div','lv-ai-next'),c=btn('btn btn-secondary','Copy the request',()=>H.copyText(c,request())),r=el('div','lv-ai-b');
+  r.append(c,btn('btn btn-secondary','Open in Codex',()=>launch(codex(request()))));
+  d.append(el('b','','Ask for changes'),el('p','','Paste the request into your AI\'s chat and say where the news is: a Slack channel, a document, an email.'),r,btn('lv-text','Connect an AI',()=>connect()));return d;
+}
 const TOOLS=[
   ['Claude','Web, desktop and phone. Opens Claude with the address filled in; press Add.',()=>'https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName='+enc('Timeline Studio')+'&connectorUrl='+enc(CONNECTOR),'Add to Claude'],
+  ['Codex and the ChatGPT desktop app','Opens a new Codex chat with the request filled in. Send it, approve the change, then restart the app.',()=>codex(setup()),'Set up in Codex',['Copy command',()=>'codex mcp add timeline-studio --url '+CONNECTOR]],
   ['Grok Build (was Cursor)','Opens the app and asks to install; press Install.',()=>'cursor://anysphere.cursor-deeplink/mcp/install?name='+enc('Timeline Studio')+'&config='+enc(btoa(JSON.stringify({url:CONNECTOR}))),'Add to Grok Build'],
-  ['Codex and the ChatGPT desktop app','Settings, MCP servers, Add server, Streamable HTTP, then paste this address. In a terminal: codex mcp add timeline-studio --url, then the address.',null,'Copy address'],
-  ['ChatGPT','On the web: Plugins, +, Add custom MCP server, then paste this address.',null,'Copy address'],
+  ['ChatGPT on the web',' Plugins, +, Add custom MCP server, then paste this address.',null,'Copy address'],
   ['Grok','grok.com/connectors, New Connector, Custom, then paste this address.',null,'Copy address'],
 ];
-function connect(){
+function connect(fresh){
   const{el,btn}=H,{b,f}=H.dialog('Work with an AI');b.parentNode.style.width='600px';
+  if(fresh)b.append(el('div','lv-ai-ok','Your timeline is live. Its links are under Share.'));
   b.append(el('p','','Your AI can read this timeline and suggest changes from a Slack thread, a document or your mail. Nothing changes until someone here accepts it.'));
   b.append(el('div','lv-h lv-h3','1. Once: add Timeline Studio to your AI'));
-  const l=el('div','lv-ai-tools');for(const[n,t,url,label]of TOOLS){const r=el('div','lv-ai-tool'),x=el('div');x.append(el('b','',n),el('span','',t));const q=btn('btn btn-secondary',label,()=>url?window.open(url(),'_blank','noopener'):H.copyText(q,CONNECTOR));r.append(x,q);l.append(r)}b.append(l);
+  const l=el('div','lv-ai-tools');for(const[n,t,url,label,also]of TOOLS){const r=el('div','lv-ai-tool'),x=el('div');x.append(el('b','',n),el('span','',t));const q=btn('btn btn-secondary',label,()=>url?launch(url()):H.copyText(q,CONNECTOR));r.append(x);if(also){const k=btn('lv-text',also[0],()=>H.copyText(k,also[1]()));r.append(k)}r.append(q);l.append(r)}b.append(l);
+  const h=el('p','lv-ai-hand'),k=btn('lv-text','Copy address',()=>H.copyText(k,CONNECTOR));h.append('To add it by hand, look for MCP servers or connectors in your AI tool\'s settings, pick Streamable HTTP if it asks, and paste the connector\'s address. ',k);b.append(h);
   b.append(el('div','lv-h lv-h3','2. Each time: paste this into the chat'));
-  const t=el('textarea','form-input lv-ai-ask');t.readOnly=true;t.rows=3;t.value='Update my live timeline from the latest messages in [Slack channel, document or email]. Timeline: '+H.editLink();t.onfocus=()=>t.select();
-  const c=btn('btn btn-primary','Copy',()=>H.copyText(c,t.value,t));b.append(t,c);
+  const t=el('textarea','form-input lv-ai-ask');t.readOnly=true;t.rows=3;t.value=request();t.onfocus=()=>t.select();
+  const c=btn('btn btn-primary','Copy',()=>H.copyText(c,t.value,t)),q2=el('div','lv-ai-b');q2.append(c,btn('btn btn-secondary','Open in Codex',()=>launch(codex(t.value))));b.append(t,q2);
   b.append(el('div','lv-note','What this shares: the link lets your AI, and the company that runs it, read this timeline. The Timeline Studio connector also reads it while it answers, and keeps nothing.'));
   const m=el('details','lv-ai-paste');m.append(el('summary','','No connector? Copy and paste instead'));
   const c2=btn('btn btn-secondary','Copy timeline for an AI',()=>H.copyText(c2,prompt()));

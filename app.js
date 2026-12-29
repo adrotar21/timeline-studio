@@ -2802,7 +2802,7 @@ const App={
     requestAnimationFrame(()=>{const newTl=this.met();const newPx=this.dX(anchorDate,newTl);if(newPx!=null)bs.scrollLeft=Math.max(0,newPx-anchorScreenX)});
   },
   doZoomTo(t){this.doZoom(t-(this.proj.zoom||100))},
-  closeAllDD(){['file_dropdown','add_dropdown','view_dropdown','tools_dropdown'].forEach(k=>{if(this.$[k])this.$[k].classList.add('hidden')});
+  closeAllDD(){['file_dropdown','add_dropdown','view_dropdown','tools_dropdown'].forEach(k=>{if(this.$[k])this.$[k].classList.add('hidden')});LiveLoader.shut();
     this._mruExpanded=false;const sec=document.getElementById('mru-section');const arrow=document.getElementById('mru-arrow');
     if(sec)sec.classList.add('hidden');if(arrow)arrow.classList.remove('open');
     this._exportExpanded=false;const expSec=document.getElementById('exp-section');const expArr=document.getElementById('exp-arrow');
@@ -7478,7 +7478,7 @@ const App={
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">9. Swimlanes</strong><p>Click <strong>+ Lane</strong> to add. <strong>Double-click</strong> a lane label to edit its name, color, and sub-swimlanes. <strong>Collapse</strong> lanes with the ▼ button. Minimized lanes show ▶ to expand and 👁 to hide. Drag the resize handle between lane labels and the timeline grid to adjust label column width.</p></div>
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">10. Selection & Navigation</strong><p><strong>Ctrl+click</strong> for multi-select. <strong>Alt+drag</strong> or use <strong>Lasso Mode</strong> (toolbar) for area selection. <strong>Ctrl+A</strong> selects all items. <strong>Advanced Search</strong> with regex for complex queries.</p><p><strong>Pan Mode</strong> (Tools → ✋ Pan Mode) lets you click and drag to scroll the timeline in any direction — like the hand tool in Figma or Photoshop. You can also <strong>middle-mouse drag</strong> to pan at any time without toggling. Pan and Lasso modes are mutually exclusive. Press <strong>Escape</strong> to exit Pan Mode. Bind a key to <em>Toggle Pan Mode</em> in Settings → Shortcuts for quick access.</p></div>
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">11. Export & Share</strong><p>Use 📷 for screenshots (full or viewport). Export as SVG, PNG, CSV, or JSON from <strong>Settings → Export</strong>. <strong>Fit to Content</strong> auto-zooms to show everything. Enable the <strong>Watermark</strong> in Settings to add a "Last Updated" date stamp to your timeline — it appears on-screen and is included in all exports and screenshots. You can choose the position and optionally include the project owner.</p></div>
-    ${LiveLoader.available()?`<div style="margin-bottom:16px"><strong style="color:var(--acc)">12. Edit Together</strong><p><strong>File → Edit together</strong> makes a live version that your team can open and edit at the same time. You get one link for people who can edit and one for people who can only look. Live timelines have a teal bar at the top and their own list in the File menu. Unlike everything else in the app, a live timeline is stored on a server, encrypted so that only people with a link can read it. Your own timelines stay in your browser.</p></div>`:''}
+    ${LiveLoader.available()?`<div style="margin-bottom:16px"><strong style="color:var(--acc)">12. Edit Together</strong><p><strong>Share → Edit together</strong> (also in the File menu) makes a live version that your team can open and edit at the same time. You get one link for people who can edit and one for people who can only look. Live timelines have a teal bar at the top and their own list in the File menu. Unlike everything else in the app, a live timeline is stored on a server, encrypted so that only people with a link can read it. Your own timelines stay in your browser.</p></div><div style="margin-bottom:16px"><strong style="color:var(--acc)">13. Work with an AI</strong><p><strong>✨ AI</strong> in the top bar connects Claude, Codex, ChatGPT or Grok to a live timeline. Ask it to update the timeline from messages or a document. It can only suggest: the button then says how many suggestions wait, and you accept or skip each one. An AI you give the link to can read the whole timeline, and so can the company that runs it.</p></div>`:''}
     <h3 style="color:var(--tx1);margin:16px 0 12px;font-size:14px">⌨ Keyboard Shortcuts</h3>
     ${this._buildHelpShortcutTable()}
     <div style="font-size:10px;color:var(--tx3);margin-top:6px">Shortcuts marked with <span style="color:var(--acc);font-weight:700">*</span> have been customized from defaults. Manage shortcuts in <strong>Settings → Shortcuts</strong> (<kbd style="background:var(--bg2);padding:1px 4px;border-radius:3px;font-size:9px;font-family:var(--mono)">Ctrl+Shift+K</kbd>).</div>
@@ -8039,6 +8039,16 @@ const LiveLoader={
     if(!live||!this.available())return;
     live.classList.remove('hidden');
     if(copy)copy.innerHTML='<span>📄</span> Send a copy…';
+    /* The same two, and the AI, in the top bar */
+    const $=id=>document.getElementById(id),dd=$('share-dropdown');
+    if(dd){
+      for(const e of[$('btn-ai'),$('share-group'),document.querySelector('.tg-sep')])e.classList.remove('hidden');
+      document.documentElement.classList.add('tg-on');
+      $('btn-ai').onclick=()=>{App.closeAllDD();this.ai()};
+      $('btn-share-menu').onclick=()=>{const open=dd.classList.contains('hidden');App.closeAllDD();if(open){dd.classList.remove('hidden');App.posDD(dd)}};
+      $('btn-top-live').onclick=()=>{this.shut();this.share()};
+      $('btn-top-copy').onclick=()=>{this.shut();App.shareProject()};
+    }
     const m=document.getElementById('share-modal');if(!m)return;
     const h=m.querySelector('h2');if(h)h.textContent='Send a copy';
     const p=m.querySelector('.modal-body p');
@@ -8106,10 +8116,12 @@ const LiveLoader={
     go.onclick=()=>{history.replaceState(null,'',location.pathname);location.reload()};
     f.append(go);c.append(h,b,f);m.append(mk('div','modal-overlay'),c);document.body.append(m);go.focus();
   },
-  async share(){
+  shut(){const d=document.getElementById('share-dropdown');if(d)d.classList.add('hidden')},
+  async share(ai){
     try{await this.load()}catch(e){App.toast('Could not load live editing. Check your connection and try again.','error',5000);return}
-    TLSLive.share();
+    TLSLive[ai?'ai':'share']();
   },
+  ai(){return this.share(true)},
 };
 
 /* ── Anonymous active-user count (v0.49.1; site + version since v0.49.2) ─

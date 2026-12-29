@@ -58,6 +58,18 @@ body.theme-midnight .app-brand img{filter:hue-rotate(11deg) brightness(1.25)}
 .save-dd-tog{padding:4px 3px!important}
 .save-dropdown{position:absolute;top:100%;left:0;background:var(--bg2);border:1px solid var(--brd);border-radius:5px;min-width:140px;z-index:200;box-shadow:0 6px 20px rgba(0,0,0,.3)}
 .save-dropdown.dd-wide{min-width:210px}
+/* AI and Share in the top bar. Only where live timelines exist (html.tg-on) */
+.tg-ai,.tg-share{display:flex;align-items:center;gap:5px;height:26px;padding:0 10px;border-radius:6px;font:600 11.5px/1 var(--font);white-space:nowrap;cursor:pointer;flex:none}
+.tg-ai{margin-right:3px;border:1px solid #8b5cf6;background:rgba(124,58,237,.13);color:var(--tx1)}
+.tg-ai:hover,.tg-ai.on{background:rgba(124,58,237,.3)}
+.tg-ai.wait{border-color:#7c3aed;background:#7c3aed;color:#fff}.tg-ai.wait:hover{background:#6d28d9}
+.tg-share{border:none;background:var(--acc);color:#fff}.tg-share:hover{background:var(--acc2)}
+.tg-ai.hidden,.tg-sep.hidden,#share-group.hidden{display:none}
+.tg-ai:focus-visible,.tg-share:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (max-width:1000px){html.tg-on:not(.lv-on) .tg-tx,html.tg-on:not(.lv-on) .tg-sep{display:none}html.tg-on:not(.lv-on) .tg-ai,html.tg-on:not(.lv-on) .tg-share{padding:0 6px}}
+@media print{.tg-ai,.tg-share{display:none!important}}
+.tg-menu{left:auto;right:0;margin-top:5px;width:262px}
+.tg-menu .save-dd-item{align-items:flex-start;padding:9px 12px;gap:8px}.tg-menu b,.tg-menu small{display:block}.tg-menu b{font-weight:600;color:var(--tx1)}.tg-menu small{margin-top:2px;font-size:10.5px;line-height:1.35;color:var(--tx2)}
 .dd-section{padding:6px 12px}
 .dd-section-label{font-size:10px;font-weight:600;color:var(--tx3);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px}
 .dd-inline{display:flex;align-items:center;gap:6px}

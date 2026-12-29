@@ -460,7 +460,9 @@ function buildBar(){
   const s=btn('lv-share','Share',e=>{e.stopPropagation();linkDialog()});s.id='lv-share';s.dataset.tooltip='Links and people for this live timeline';
   const pl=btn('lv-pill','',e=>{e.stopPropagation();if(L.look)return;linkDialog()});pl.id='lv-pill';pl.append(el('i'),el('span','','LIVE'));pl.dataset.tooltip='Live: everyone with the link sees this same version, and changes show up as they happen.<br>Click for links and people';
   $('project-name-display').before(pl);
-  t.append(who,chip,s,el('div','toolbar-separator'));
+  const ai=$('btn-ai'),sg=$('share-group');   // the bar has its own Share here; the AI button moves in beside it
+  t.append(who,chip);if(ai){ai.classList.toggle('hidden',L.view);t.append(ai)}t.append(s);
+  if(sg)sg.classList.add('hidden');
   const r=document.querySelector('.toolbar-right');r.insertBefore(t,r.firstChild);
   const v=$('view-dropdown');
   if(v&&!$('lv-view')){
@@ -671,17 +673,25 @@ function dialog(title){
 const closeDialog=()=>{const m=$('lv-modal');if(m)m.remove()};
 const when=t=>{const d=new Date(t),n=new Date();const time=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});return d.toDateString()===n.toDateString()?'Today, '+time:d.toLocaleDateString([],{month:'short',day:'numeric',...(d.getFullYear()!==n.getFullYear()?{year:'numeric'}:{})})+', '+time};
 
-function share(){
+/* The AI button in the top bar: the suggestions in a live timeline, otherwise how to get one */
+function ai(){if(L.on){if(L.ai)L.ai.toggle()}else share(true)}
+function share(forAI){
   if(L.on){linkDialog();return}
-  const{m,b,f}=dialog('Edit together');
+  const{m,b,f}=dialog(forAI?'Work with an AI':'Edit together');
+  if(forAI){
+    b.append(el('p','','Claude, Codex, ChatGPT or Grok can update this timeline from a Slack thread, a document or your mail. It only suggests. Nothing changes until you accept it.'));
+    const o=el('ol','lv-steps');for(const[t,x]of[['Make a live version.','That gives the AI a link to work with.'],['Connect your AI.','Once, with a button or an address to paste.'],['Ask in its chat.','Then accept or skip each change here.']]){const i=el('li');i.append(el('b','',t),' '+x);o.append(i)}
+    b.append(o,el('div','lv-h lv-h3','About the live version'));
+  }
   const p=el('p');p.append('This makes a live version of ',el('b','',App.proj.name||'this timeline'),' for the team to work from. Everyone with the link sees the same thing and can edit it, together or at different times.');
   const u=el('ul');for(const t of['You get one link for people who can edit and another for people who can only look.','The version you have open now stays on this computer as it is, not connected to the live one.','It is encrypted before it leaves this computer. The key is in the links, so the server can\'t read your timeline, but anyone who has a link can.','It stays for a year after anyone last opened it (90 days if nobody comes back after the first day). Earlier versions are kept, and you can save a copy at any time.'])u.append(el('li','',t));
-  b.append(p,u);
+  if(forAI)u.append(el('li','','An AI you give the link to can read the whole timeline, and so can the company that runs it. The Timeline Studio connector reads it while it answers, and keeps nothing.'));else b.append(p);
+  b.append(u);
   const err=el('div','lv-err');b.append(err);
-  const go=btn('btn btn-primary','Make it live',async()=>{
+  const go=btn('btn btn-primary',forAI?'Make it live and continue':'Make it live',async()=>{
     go.disabled=true;m.busy=true;go.textContent='Encrypting and sharing…';err.textContent='';
-    try{await create();closeDialog();linkDialog(true)}
-    catch(e){m.busy=false;go.disabled=false;go.textContent='Try again';L.on=false;
+    try{L.aiFirst=!!forAI;await create();closeDialog();if(!forAI)linkDialog(true)}
+    catch(e){L.aiFirst=false;m.busy=false;go.disabled=false;go.textContent='Try again';L.on=false;
       err.textContent=e.status===413||e.tooBig?'This timeline is too large to share live. Send a copy or the .tlproj file instead.':e.status===429?'Too many new shared timelines from this network. Try again in a minute, or tomorrow if it keeps happening.':e.status===507||e.status===423?pauseText(e.status===507?'limit':'off').join('. ')+' Nothing has changed in your own timeline.':e.status===503?'Today\'s limit for new shared timelines has been reached. Existing ones still work. Please try again tomorrow.':'Couldn\'t reach the sharing service. Check your connection, or whether your network blocks it. Your own timeline works as usual.'}
   });
   f.append(btn('btn btn-secondary','Cancel',closeDialog),go);go.focus();
@@ -851,5 +861,5 @@ function restore(m,at){
   App.sched();
 }
 
-window.TLSLive={open,share,_L:L,_test:{pushNow,pullNow,ownersShown,spot,initials,deny,versionModel,enterLook,leaveLook,restore,links:()=>({edit:editLink(),view:viewLink(),owner:L.own?ownerLink():''})}};
+window.TLSLive={open,share:()=>share(),ai,_L:L,_test:{pushNow,pullNow,ownersShown,spot,initials,deny,versionModel,enterLook,leaveLook,restore,links:()=>({edit:editLink(),view:viewLink(),owner:L.own?ownerLink():''})}};
 })();
