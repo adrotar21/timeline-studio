@@ -42,7 +42,7 @@ This isn't about trust — unless you choose Edit together, the architecture mak
 |---|---|
 | **No backend for your projects** | The app itself is static files. Unless you choose [Edit together](#editing-together-live-timelines), the only server-side code involved is the tiny usage counter below, which accepts nothing but a random ID. |
 | **No project database** | Unless you choose Edit together, there is nowhere to store your project data, even if it were somehow sent. The usage counter's database holds only random IDs and dates. |
-| **No project uploads** | Unless you choose Edit together, the app never sends your file contents over the network. The only outgoing requests are Google Fonts (for the typeface), optional license validation and the anonymous daily usage count described below — none contain project data. |
+| **No project uploads** | Unless you choose Edit together, the app never sends your file contents over the network. The only outgoing requests are Google Fonts (for the typeface), the check of a license key if you entered one (only the key is sent) and the anonymous daily usage count described below — none contain project data. |
 | **Browser sandboxing** | Your browser only allows the app to read files you explicitly select. The File API is read-only and user-initiated. |
 | **Local Storage is local** | Auto-saved session data lives on your device, scoped to your browser. No server can access it. |
 | **No tracking of you** | No cookies, no third-party analytics scripts, no names, no IP addresses stored. Just one random ID per browser, per day, with the app version and which copy you used, for a user count. |

@@ -765,11 +765,6 @@ body.theme-light .toggle-slider::after{background:#fff;box-shadow:0 1px 3px rgba
 .dev-help b{color:var(--tx2)}
 .dev-feat-row{display:flex;align-items:center;justify-content:space-between;font-size:11px;padding:3px 0}
 .dev-feat-sel{width:110px;font-size:11px;padding:2px 4px;flex-shrink:0}
-.dev-var-row{display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:11px}
-.dev-var-row input{flex:1;font-size:11px}
-.dev-var-row select{font-size:11px;padding:2px 4px;width:110px}
-.dev-var-row .dev-var-del{cursor:pointer;color:var(--tx3);font-size:14px;flex-shrink:0}
-.dev-var-row .dev-var-del:hover{color:#ef4444}
 .dev-state-row{display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px solid var(--brd)}
 .dev-state-row:last-child{border-bottom:none}
 .dev-state-key{color:var(--tx3);cursor:help}

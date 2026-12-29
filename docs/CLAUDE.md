@@ -14,8 +14,9 @@ Timeline Studio is a cross-platform, zero-dependency replacement for Office Time
 
 ## Versioning
 - **Scheme:** `0.x.0` = mini-major (feature batches), `0.x.y` = patch/bugfix. Pre-1.0 = beta.
-- **Current:** `v0.52.1` — Sharp logo: drawn as SVG by `logoSrc()` in app.js, with each theme's two logo colors in `THEMES[..].logo`. The top bar and the browser tab icon both use it; there are no image files or CSS filters behind it.
-- **Previous:** `v0.52.0` — AI suggestions on live timelines (`ai/`, `live/live-ai.js`, connector in `worker-ai/`), Share button and slimmer top bar, copy links keep saved views and status descriptions. An AI can only suggest; a person accepts in the app. AI is offered where `LiveLoader.AI_HOSTS` says, live timelines where `HOSTS_LIVE` says. `BUILD` in app.js, live/ and ai/ and the two `?v=` in index.html must be the same and change with **every release of the app** (`tests/live/test_live_build.js`): browsers keep files for up to four hours, and only a new address makes them fetch the new ones. When live/ or ai/ change, check whether the connector has to be built and deployed again (`worker-ai/README.md`).
+- **Current:** `v0.53.0` — License keys from our own service (`worker-license/`, Stripe) instead of Lemon Squeezy. **Not to be released before the live Stripe checkout works** and the pricing page points to it: keys sold through Lemon Squeezy don't work in it. Only a clear "no" from the service takes a plan away. Saved files no longer carry the license key.
+- **Previous:** `v0.52.1` — Sharp logo: drawn as SVG by `logoSrc()` in app.js, with each theme's two logo colors in `THEMES[..].logo`. The top bar and the browser tab icon both use it; there are no image files or CSS filters behind it.
+- **Earlier:** `v0.52.0` — AI suggestions on live timelines (`ai/`, `live/live-ai.js`, connector in `worker-ai/`), Share button and slimmer top bar, copy links keep saved views and status descriptions. An AI can only suggest; a person accepts in the app. AI is offered where `LiveLoader.AI_HOSTS` says, live timelines where `HOSTS_LIVE` says. `BUILD` in app.js, live/ and ai/ and the two `?v=` in index.html must be the same and change with **every release of the app** (`tests/live/test_live_build.js`): browsers keep files for up to four hours, and only a new address makes them fetch the new ones. When live/ or ai/ change, check whether the connector has to be built and deployed again (`worker-ai/README.md`).
 - **Earlier:** `v0.51.1` — Diamond milestones stay diamonds in copy links, and links made before this are repaired when opened. A default may only be left out of a link in `_packProj()` if `migrate()` or the drawing code fills in that same value.
 - **Earlier:** `v0.51.0` — Live co-editing: "Edit together" makes a live timeline with an edit link, a view-only link and a private owner link, next to today's snapshot links (called "Send a copy" where both exist). End-to-end encrypted, no accounts, names and cursors, lane owners, changes and earlier versions, live section in the File menu. Lives in the optional `live/` folder, loaded only for a live timeline, plus the relay in `worker-live/`. Offered on `app.timelinestudio.io` (and Cloudflare preview copies) only; **never switch it on for `adrotar21.github.io` without the owner's say-so**, that copy was cleared as browser-only. See `live/README.md`.
 - **Earlier:** `v0.49.3` — Safe loading: projects from files, share links and imports are checked before anything is drawn (`_cleanProj()`, first step of `migrate()`), all free text is escaped where it is written, and hosted copies set a page policy so only the site's own script files run. See "Safe Loading" below.
@@ -52,6 +53,7 @@ TimelineProject/
 ├── ai/                             # Optional: how an AI reads a timeline and how its suggestions are checked (app and connector)
 ├── worker-ai/                      # AI connector (Cloudflare Worker at ai.timelinestudio.io)
 ├── worker-live/                    # Relay for live co-editing (Cloudflare Worker + Durable Object)
+├── worker-license/                 # License keys and Stripe checkout (Cloudflare Worker + D1)
 ├── docs/                           # All documentation
 │   ├── CLAUDE.md                   # This file — project context for AI assistants
 │   ├── BACKLOG.md                  # Prioritized bugs/features with recent version history
@@ -382,13 +384,14 @@ Files and share links can come from anyone, so treat every loaded value as untru
 - **All themes free**: `freeThemes` includes warm, cool, light, midnight
 
 ### License API & Storage
-- **Lemon Squeezy validate-only flow**: `_activateLicense(key)` calls POST `/validate` (never `/activate`, no instance slots burned)
-- **`_revalidateLicense(key)`**: background revalidation when stale (>3 days)
-- **`_deactivateLicense()`**: local-only clear (no API call)
-- **3-layer storage**: `_storeLicense(lic)` writes to localStorage + IndexedDB + `navigator.storage.persist()`
-- **3-layer recovery**: `_recoverLicenseAsync()` tries localStorage -> IndexedDB -> project file `proj._licenseKey`
-- **Project file embedding**: `saveFile()` injects `_licenseKey` before write, strips after; `_packProj()` always strips for share links
-- **Offline-first**: cached license valid 30 days; background revalidation when stale
+- **Service**: `worker-license/` (see its README). `_licenseHost()` picks the real one, or the test copy on Cloudflare preview copies
+- **`_checkLicenseKey(key)`** returns `{lic}`, `{no:reason}`, or `null` when it couldn't be asked. **`null` must never take a plan away**
+- **`_activateLicense(key)`**: from Settings, or from `#license=KEY` links (thank-you page, email) via `_licenseFromLink()`
+- **`_revalidateLicense(key)`**: in the background when older than 3 days or past its date
+- **Offline**: a license that renews goes on for 30 days past its date (`_LICENSE_GRACE_MS`), one that was going to end just ends. The key is kept either way
+- **Storage**: localStorage, with a copy in IndexedDB (`_recoverLicenseAsync()`) and `navigator.storage.persist()`
+- **Keys stay out of files**: since v0.53.0 `saveFile()` doesn't write the key, `migrate()` drops one from older files, `_packProj()` strips it from links
+- **`_deactivateLicense()`**: local only
 
 ### GitHub Pages Bypass
 - `App._isGitHubPages` = `true` when `location.origin === 'https://adrotar21.github.io'`
@@ -445,7 +448,7 @@ Files and share links can come from anyone, so treat every loaded value as untru
 - Section title: "LICENSE & UPGRADES"
 - `#lic-free-info` contains upgrade info box (`.lic-upgrade-box`) with upgrade summary (unlimited swimlanes/items + priority support), 4-step upgrade process, and purchase link
 - Auto-hidden when licensed via `_populateLicenseSection()`: `lic_free_info.classList.toggle('hidden', isLicensed)`
-- **Future**: Lemon Squeezy embedded checkout will replace/augment the purchase link; 30-day trial via LS replaces beta link concept
+- Buying starts on the pricing page (timelinestudio.io), which posts to `/buy` of the license service
 
 #### CSS Classes Reference
 | Class | Purpose |
@@ -464,14 +467,13 @@ Files and share links can come from anyone, so treat every loaded value as untru
 - **Tier simulation**: `tls3_devTier` in localStorage overrides `_resolvedTier`
 - **Feature gate dropdowns**: per-feature rank overrides
 - **Limit editing**: custom swimlane/item limits
-- **Variant mapping**: maps Lemon Squeezy variant names to tier keys
 - **Copy Config**: exports current `_tierConfig` to clipboard
 - Changing tier via Dev Panel: call `_applyMenuGating()` after changing `_resolvedTier` for immediate menu badge updates; re-open Settings for theme/sched card badge updates
 
 ### localStorage Keys
 | Key | Contents |
 |-----|----------|
-| `tls3_license` | Cached license JSON (key, tier, valid, variant, expiresAt, customerEmail, etc.) |
+| `tls3_license` | Cached license JSON (key, tier, valid, expiresAt, renews, trial, customerEmail (masked), lastChecked, etc.) |
 | `tls3_tierConfig` | Dev config override (merged with defaults) |
 | `tls3_devTier` | Dev tier simulation string (e.g. 'free', 'boardroom') — persists across reloads |
 

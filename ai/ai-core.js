@@ -346,6 +346,6 @@ const RULES=[
 ];
 const lines=T=>Object.entries(T).map(([k,f])=>k+': '+f.t.d+(f.only?' ('+f.only+'s only)':'')).join('; ');
 const HELP={look:lines(LOOK),settings:lines(SET)+'. Zoom, week or month scale, row height and what is locked are each person\'s own choice and can\'t be set for others: say so if someone asks'};
-root.TLSAI={BUILD:'2026-12-29b',outline,part,normalize,knockOn,losses,brief,alone,clean,text,web,isDate,viewLists,dep,at,holId,RULES,MAX,LOOK,WORK,LOOKS,SET,HELP};
+root.TLSAI={BUILD:'2026-12-29c',outline,part,normalize,knockOn,losses,brief,alone,clean,text,web,isDate,viewLists,dep,at,holId,RULES,MAX,LOOK,WORK,LOOKS,SET,HELP};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.TLSAI;
 })(typeof window!=='undefined'?window:globalThis);
