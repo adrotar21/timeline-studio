@@ -27,7 +27,7 @@ The GitHub Pages copy never calls either.
 | In Stripe | The key |
 |---|---|
 | Trial, paid year | works, plus 3 days while Stripe charges |
-| Canceled | works until the end of the trial or paid year |
+| Canceled | works until the end of the trial or paid year. We email the customer what happens and until when, because Link sends nothing and goes on listing the plan (seen on 2026-12-30). Not for refunds, which have their own email, and not when a card kept failing |
 | Card failed | works for 14 more days while Stripe retries; a new card brings it back |
 | Paid back (85% or more, so keeping the processing fees counts too), dispute lost | ends at once, and **the Worker cancels the subscription**, so nothing is charged again. After a refund it emails the customer that both happened |
 | Paid back in part | no change, the subscription goes on |

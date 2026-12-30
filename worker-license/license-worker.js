@@ -161,6 +161,11 @@ export async function sync(env, subId, extra) {
   await env.DB.prepare(`UPDATE licenses SET status = ?2, reason = ?3, access_until = ?4, period_end = ?5, renews = ?6, trial = ?7, synced_at = ?8,
     refunded_until = MAX(COALESCE(refunded_until, 0), ?9) WHERE key = ?1 AND synced_at <= ?8`)
     .bind(row.key, a.status, a.reason, a.access_until, a.period_end, a.renews, a.trial, asked, refunded || 0).run();
+  /* A cancellation the customer asked for gets one email. cancel_mail: NULL = nothing to tell, below 0 = to be sent
+     (minus the time of the request), above 0 = sent. Going on with the plan clears it, for the next time. */
+  const why = sub.cancellation_details && sub.cancellation_details.reason;
+  if (a.renews) await env.DB.prepare('UPDATE licenses SET cancel_mail = NULL WHERE key = ?1').bind(row.key).run();
+  else if (a.reason === null || (a.reason === 'canceled' && why !== 'payment_failed' && why !== 'payment_disputed')) await env.DB.prepare('UPDATE licenses SET cancel_mail = ?2 WHERE key = ?1 AND cancel_mail IS NULL').bind(row.key, -(sub.canceled_at || asked)).run();
   /* Whoever got their money back must never be charged again. If this fails, Stripe's message comes again and the
      hourly run looks at it too. Canceling takes no money and gives none back. */
   if (a.reason === 'refunded' && sub.status !== 'canceled' && sub.status !== 'incomplete_expired') await stripe(env, 'DELETE', 'subscriptions/' + seg(subId));
@@ -238,6 +243,8 @@ export async function mailNew(env, l) {
   await env.DB.prepare('UPDATE licenses SET emailed_at = ?2 WHERE key = ?1').bind(l.key, now()).run();
 }
 
+const plain = (lines) => ({ text: lines.join('\n\n'),
+  html: '<div style="font:16px/1.5 -apple-system,Segoe UI,Arial,sans-serif;color:#1f2937;max-width:520px">' + lines.map((x) => '<p>' + esc(x) + '</p>').join('') + '</div>' });
 export function refundMail(l) {
   const lines = [
     (l.refund_cents ? 'We’ve refunded ' + '$' + (l.refund_cents / 100).toFixed(2) + ' for Timeline Studio Boardroom.' : 'Your payment for Timeline Studio Boardroom has been refunded.') + ' It usually takes 5 to 10 business days to show up on your card or account.',
@@ -245,14 +252,30 @@ export function refundMail(l) {
     'Your license key ending in ' + l.key.slice(-5) + ' no longer works, and the app goes back to the Free plan. Your timelines are not affected.',
     'Questions, or not what you wanted? Just reply to this email.',
   ];
-  return { subject: 'Your refund is on its way and your subscription is canceled', text: lines.join('\n\n'),
-    html: '<div style="font:16px/1.5 -apple-system,Segoe UI,Arial,sans-serif;color:#1f2937;max-width:520px">' + lines.map((x) => '<p>' + esc(x) + '</p>').join('') + '</div>' };
+  return { subject: 'Your refund is on its way and your subscription is canceled', ...plain(lines) };
 }
 /* Once per license; the hourly run tries again for a week */
 async function mailRefund(env, l) {
   if (!canMail(env) || !l.email || l.refund_cents === null || l.refund_mailed_at) return;
   await mail(env, l.email, refundMail(l), 'refund-' + l.key);
   await env.DB.prepare('UPDATE licenses SET refund_mailed_at = ?2 WHERE key = ?1').bind(l.key, now()).run();
+}
+
+export function cancelMail(env, l) {
+  const ended = l.status !== 'active', plan = 'Timeline Studio Boardroom ';
+  const lines = [
+    l.trial ? 'Your ' + plan + 'free trial is canceled. You won’t be charged.' : 'Your ' + plan + 'subscription is canceled. You won’t be charged again.',
+    (ended ? 'Your access has ended, and the app goes back to the Free plan.' : 'You keep Boardroom until ' + day(l.period_end) + '. After that, the app goes back to the Free plan.') + ' Your timelines are not affected.',
+    ...(ended ? [] : ['Link, which handles our payments, may keep listing the plan until that date. That’s normal, and you still won’t be charged.']),
+    ...(l.trial ? [] : ['Canceling doesn’t refund earlier payments. You can ask for a refund within 30 days of your first payment: ' + env.SITE + '/refund']),
+    'Changed your mind, or didn’t cancel this yourself? Just reply to this email.',
+  ];
+  return { subject: 'Your Timeline Studio ' + (l.trial ? 'free trial' : 'subscription') + ' is canceled', ...plain(lines) };
+}
+async function mailCancel(env, l) {
+  if (!canMail(env) || !l || !l.email || !(l.cancel_mail < 0) || l.reason === 'refunded') return;
+  await mail(env, l.email, cancelMail(env, l), 'cancel-' + l.key + l.cancel_mail);
+  await env.DB.prepare('UPDATE licenses SET cancel_mail = ?2 WHERE key = ?1 AND cancel_mail = ?3').bind(l.key, now(), l.cancel_mail).run();
 }
 
 /* ── Is this key good? ───────────────────────────────────────────────── */
@@ -310,7 +333,10 @@ async function onEvent(ev, o, env, ctx) {
     if (license) ctx.waitUntil(mailNew(env, license).catch((e) => note(env, 'email', e)));
   } else if (ev.type === 'checkout.session.expired') {
     await env.DB.prepare("UPDATE checkouts SET state = 'expired', finished_at = ?2 WHERE session = ?1 AND state = 'started'").bind(o.id, now()).run();
-  } else if (ev.type.startsWith('customer.subscription.')) await sync(env, o.id);
+  } else if (ev.type.startsWith('customer.subscription.')) {
+    const l = await sync(env, o.id);
+    ctx.waitUntil(mailCancel(env, l).catch((e) => note(env, 'cancel email', e)));
+  }
   else if (ev.type === 'charge.refunded') {
     if (!o.refunded && !(o.amount_refunded >= o.amount * REFUND_SHARE)) return;
     const l = await refunded(env, idOf(o.payment_intent), o); // the subscription is canceled by now, so the email is true
@@ -477,6 +503,8 @@ export async function hourly(env) {
   for (const l of refunds) await mailRefund(env, l).catch(() => {});
   const old = (await env.DB.prepare("SELECT subscription FROM licenses WHERE source = 'stripe' AND synced_at < ?1 AND (status = 'active' OR access_until > ?2) ORDER BY synced_at LIMIT 25").bind(t - DAY, t - 30 * DAY).all()).results;
   for (const l of old) await sync(env, l.subscription).catch(() => {});
+  const cancels = (await env.DB.prepare("SELECT * FROM licenses WHERE cancel_mail < 0 AND (reason IS NULL OR reason = 'canceled') ORDER BY RANDOM() LIMIT 5").all()).results;
+  for (const l of cancels) await mailCancel(env, l).catch(() => {});
 }
 
 export default {

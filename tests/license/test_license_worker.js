@@ -145,6 +145,26 @@ section('Refunds and disputes');
   {const w=world(),{sub,l}=await w.customer();sub.cancel_at_period_end=true;await w.event('customer.subscription.updated',sub);assertT('a plain cancellation keeps working to its end',(await w.check(l.key)).valid);assert('nothing is canceled twice',cancels(w),0)}
 }
 
+section('Cancellation email');
+{
+  const got=w=>w.S.mails.filter(x=>/is canceled$/.test(x.subject)&&!/refund/i.test(x.subject));
+  const up=(w,sub)=>w.event('customer.subscription.updated',sub);
+  {const w=world(),{sub}=await w.customer();await up(w,sub);assert('still subscribed: nothing',got(w).length,0);
+  sub.cancel_at_period_end=true;sub.canceled_at=t();await up(w,sub);await up(w,sub);await Promise.all([up(w,sub),up(w,sub)]);
+  const m=got(w);assert('canceled in the trial, told five times: one email',m.length,1);assert('subject',m[0].subject,'Your Timeline Studio free trial is canceled');
+  const end=new Date(sub.items.data[0].current_period_end*1000).toLocaleDateString('en-US',{timeZone:'UTC',year:'numeric',month:'long',day:'numeric'});
+  assertIncludes('no charge',m[0].text,'You won’t be charged.');assertIncludes('until when',m[0].text,'You keep Boardroom until '+end);assertNotIncludes('no talk of refunds: nothing was paid',m[0].text,'refund');assertIncludes('styled too',m[0].html,end);assertIncludes('explains what Link shows',m[0].text,'may keep listing the plan until that date');
+  sub.cancel_at_period_end=false;sub.canceled_at=null;await up(w,sub);skew=60;sub.cancel_at_period_end=true;sub.canceled_at=t();await up(w,sub);assert('went on, then canceled again: a second one',got(w).length,2);
+  skew=31*DAY;sub.status='canceled';sub.ended_at=t();await w.event('customer.subscription.deleted',sub);assert('nothing more when it runs out',got(w).length,2)}
+  {const w=world(),{sub,l}=await w.customer();skew=31*DAY;const{pi}=w.S.renew(sub);await up(w,sub);sub.cancel_at_period_end=true;sub.canceled_at=t();await up(w,sub);
+  assertIncludes('paid year: won’t be charged again',got(w)[0].text,'You won’t be charged again.');assertIncludes('and where refunds are explained',got(w)[0].text,'https://site.test/refund');
+  await w.event('charge.refunded',{refunded:true,amount:9900,amount_refunded:9900,currency:'usd',payment_intent:pi});await w.event('customer.subscription.deleted',sub);assert('then refunded: the refund email only',got(w).length+' '+w.S.mails.filter(x=>/refund is/.test(x.subject)).length,'1 1')}
+  {const w=world(),{sub}=await w.customer();skew=31*DAY;const{pi}=w.S.renew(sub);await up(w,sub);await w.event('charge.refunded',{refunded:true,amount:9900,amount_refunded:9900,currency:'usd',payment_intent:pi});await w.event('customer.subscription.deleted',sub);assert('refund alone: no cancellation email on top',got(w).length,0)}
+  {const w=world(),{sub}=await w.customer();sub.status='canceled';sub.ended_at=sub.canceled_at=t();sub.cancellation_details={reason:'cancellation_requested'};await w.event('customer.subscription.deleted',sub);assertIncludes('ended at once: says so',got(w)[0].text,'Your access has ended')}
+  {const w=world(),{sub}=await w.customer();sub.status='canceled';sub.ended_at=t();sub.cancellation_details={reason:'payment_failed'};await w.event('customer.subscription.deleted',sub);assert('ended because the card kept failing: not called a cancellation',got(w).length,0)}
+  {const w=world(),{sub}=await w.customer();w.S.mailDown=true;sub.cancel_at_period_end=true;sub.canceled_at=t();await up(w,sub);w.S.mailDown=false;await w.hourly();await w.hourly();assert('mail down: follows within the hour, once',got(w).length,1)}
+}
+
 section('Never a wrong no');
 {
   const w=world(),{sub,l}=await w.customer();
