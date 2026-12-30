@@ -20,6 +20,8 @@ The GitHub Pages copy never calls either.
 2. After paying, the buyer lands on `/thanks`, which shows the key and a button that opens the app with it (`#license=…`).
    Stripe also tells the Worker (`/stripe`). Whichever comes first makes the key; there is never a second one.
 3. The key is emailed. `/recover` sends it again.
+   The email and the thank-you page say what the customer pays later (`priceLine()`): Stripe's own email only names the first year's price.
+   When a price changes, change the pricing page too; a test compares the two if the website's folder is next to this one.
 4. The app asks `/v1/check` when a key is entered, every 3 days, and when its date has passed.
 
 | In Stripe | The key |

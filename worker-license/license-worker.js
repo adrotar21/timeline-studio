@@ -169,9 +169,9 @@ export async function fulfil(env, sessionId) {
   const sub = s.subscription, a = accessFrom(sub, null), t = now();
   const email = ((s.customer_details && s.customer_details.email) || s.customer_email || '').trim().toLowerCase() || null;
   await env.DB.batch([
-    env.DB.prepare(`INSERT INTO licenses (key, tier, email, source, status, reason, access_until, period_end, renews, trial, customer, subscription, created_at, synced_at)
-      VALUES (?1, ?2, ?3, 'stripe', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12) ON CONFLICT (subscription) DO NOTHING`)
-      .bind(newKey(prefixOf(env)), s.metadata.tier || PLAN.tier, email, a.status, a.reason, a.access_until, a.period_end, a.renews, a.trial, idOf(s.customer), sub.id, t),
+    env.DB.prepare(`INSERT INTO licenses (key, tier, email, source, status, reason, access_until, period_end, renews, trial, customer, subscription, created_at, synced_at, founder)
+      VALUES (?1, ?2, ?3, 'stripe', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13) ON CONFLICT (subscription) DO NOTHING`)
+      .bind(newKey(prefixOf(env)), s.metadata.tier || PLAN.tier, email, a.status, a.reason, a.access_until, a.period_end, a.renews, a.trial, idOf(s.customer), sub.id, t, s.metadata.founder === '1' ? 1 : 0),
     env.DB.prepare(`INSERT INTO checkouts (session, state, founder, started_at, finished_at) VALUES (?1, 'completed', ?2, ?3, ?4)
       ON CONFLICT (session) DO UPDATE SET state = 'completed', finished_at = COALESCE(finished_at, ?4)`)
       .bind(s.id, s.metadata.founder === '1' ? 1 : 0, s.created || t, t),
@@ -191,6 +191,11 @@ async function refunded(env, paymentIntent) {
 }
 const subOfInvoice = (inv) => idOf(inv && inv.parent && inv.parent.subscription_details && inv.parent.subscription_details.subscription);
 
+/* What this customer pays, in the words of the pricing page. Stripe's own email only names the first year's price. */
+const usd = (cents) => '$' + (cents % 100 ? (cents / 100).toFixed(2) : cents / 100);
+export const priceLine = (founder) => (founder ? usd(PLAN.cents - PLAN.founder.off) + ' for the first year and ' + usd(PLAN.cents) + ' a year after that' : usd(PLAN.cents) + ' a year') + ', plus tax where it applies. Cancel anytime.';
+const trialLine = (l) => 'Your free trial runs until ' + day(l.period_end) + '. If you cancel before then, you pay nothing. After the trial, it’s ' + priceLine(l.founder);
+
 /* ── Email (Resend) ──────────────────────────────────────────────────── */
 const canMail = (env) => !!(env.RESEND_KEY && env.MAIL_FROM);
 export function keyMail(env, rows, again) {
@@ -199,7 +204,7 @@ export function keyMail(env, rows, again) {
     again ? 'Here ' + (many ? 'are your Timeline Studio license keys:' : 'is your Timeline Studio license key:') : 'Thanks for choosing Timeline Studio Boardroom. Here is your license key:', '',
     ...rows.map((r) => r.key + '\nTurn it on: ' + link(r.key) + '\n'),
     'Or open Timeline Studio, go to Settings > License & Upgrades and paste the key there. It works in every browser and computer you use.', '',
-    ...(!again && l.trial && l.period_end ? ['Your free trial runs until ' + day(l.period_end) + '. If you cancel before then, you pay nothing.', ''] : []),
+    ...(!again && l.trial && l.period_end ? [trialLine(l), ''] : []),
     'Keep this email. If you lose the key, get it again at ' + env.BASE + '/recover', '', 'Questions? Just reply to this email.',
   ].join('\n');
   const html = '<div style="font:16px/1.5 -apple-system,Segoe UI,Arial,sans-serif;color:#1f2937;max-width:520px">'
@@ -346,7 +351,7 @@ async function thanks(url, env, ctx) {
   if (!l) return page(env, 'Not finished', `<h1>This checkout isn’t finished</h1><p>You haven’t been charged. <a href="${esc(env.SITE)}/#pricing">Back to pricing</a></p>`, 409);
   ctx.waitUntil(mailNew(env, l).catch((e) => note(env, 'email', e)));
   if (l.created_at < now() - THANKS_DAYS * DAY) return page(env, 'Your license', `<h1>You’re all set</h1><p>This page no longer shows the key. <a href="/recover">Get it by email</a>.</p>`);
-  const until = l.trial && l.period_end ? `<p>Your free trial runs until ${esc(day(l.period_end))}. If you cancel before then, you pay nothing.</p>` : '';
+  const until = l.trial && l.period_end ? `<p>${esc(trialLine(l))}</p>` : '';
   return page(env, 'Your license key', `<h1>Welcome to Boardroom</h1>${until}<p>This is your license key. It works in every browser and computer you use.</p><div class="key" id="key">${esc(l.key)}</div>
 <div class="row"><a class="btn" href="${esc(env.APP_ORIGIN)}/#license=${esc(l.key)}">Open Timeline Studio with this key</a><button class="btn alt" id="copy" type="button">Copy key</button></div>
 <p class="dim">${canMail(env) && l.email ? 'We’re also sending it to ' + esc(l.email) + '.' : 'Please save this key somewhere safe.'} You can also paste it in Settings &gt; License &amp; Upgrades. Questions? ${help(env)}</p>`, 200,

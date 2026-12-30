@@ -6,7 +6,7 @@ const{assert,assertT,assertF,assertIncludes,assertNotIncludes,section,summary}=r
 const emit=process.emitWarning;process.emitWarning=(w,...a)=>/SQLite/.test(String(w))?undefined:emit.call(process,w,...a);
 try{require('node:sqlite')}catch(e){console.log('Skipped: needs Node 22.5 or later');process.exit(0)}
 const{makeDB,makeStripe}=require('./fakes');
-const root=path.join(__dirname,'../..'),DAY=86400;
+const root=path.join(__dirname,'../..'),DAY=86400,site=path.join(root,'../timeline-studio-landing/index.html'); // the website, if it is next to this folder
 
 (async()=>{
 const W=await import('file://'+path.join(root,'worker-license/license-worker.js'));
@@ -79,10 +79,15 @@ section('From payment to key');
   const c=await w.check(l.key);assertT('it works',c.valid);assert('tier',c.tier,'boardroom');assertT('trial',c.trial&&c.renews);assert('ends in 30 days',Math.round((new Date(c.expiresAt)-Date.now())/864e5),30);
   assertNotIncludes('the full address is not told to key holders',JSON.stringify(c),'pat@');
   assert('one email',w.S.mails.length,1);assert('to the buyer',w.S.mails[0].to[0],'pat@example.com');assertIncludes('with the key',w.S.mails[0].text,l.key);assertIncludes('and a link',w.S.mails[0].html,'https://app.test/#license='+l.key);
+  const terms='$99 for the first year and $149 a year after that, plus tax where it applies. Cancel anytime.';
+  assertIncludes('email: what a founder pays',w.S.mails[0].text,terms);assertIncludes('in the styled version too',w.S.mails[0].html,terms);
+  assertIncludes('the pricing page says the same',fs.existsSync(site)?fs.readFileSync(site,'utf8'):terms,terms);
+  {const v=world();await v.buy();v.S.used=100;const c=await v.customer();const m=v.S.mails[0];assertIncludes('email at full price',m.text,'it’s $149 a year, plus tax');assertNotIncludes('without the founder price',m.text+m.html,'$99');
+   const h=await(await v.req('GET','/thanks?session_id='+c.s.id)).text();assertIncludes('thank-you page at full price',h,'$149 a year, plus tax');assertNotIncludes('without the founder price',h,'$99')}
   await w.event('checkout.session.completed',{id:s.id});await w.event('checkout.session.completed',{id:s.id});
   assert('told three times: one license',w.DB.raw.prepare('SELECT COUNT(*) n FROM licenses').get().n,1);assert('and one email, asked for once',w.S.mailCalls,1);
   assert('checkout completed',w.DB.raw.prepare('SELECT state FROM checkouts').get().state,'completed');
-  const h=await(await w.req('GET','/thanks?session_id='+s.id)).text();assertIncludes('thank-you page shows the key',h,l.key);assertIncludes('and the trial',h,'free trial runs until');
+  const h=await(await w.req('GET','/thanks?session_id='+s.id)).text();assertIncludes('thank-you page shows the key',h,l.key);assertIncludes('and the trial',h,'free trial runs until');assertIncludes('and the price',h,terms);
   skew=3*DAY;assertNotIncludes('but not for ever',await(await w.req('GET','/thanks?session_id='+s.id)).text(),l.key);
 
   const w2=world(),b=await w2.buy(),sub2=w2.S.pay(b.s.id,'a@b.co');
