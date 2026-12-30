@@ -80,7 +80,7 @@ section('From payment to key');
   assertNotIncludes('the full address is not told to key holders',JSON.stringify(c),'pat@');
   assert('one email',w.S.mails.length,1);assert('to the buyer',w.S.mails[0].to[0],'pat@example.com');assertIncludes('with the key',w.S.mails[0].text,l.key);assertIncludes('and a link',w.S.mails[0].html,'https://app.test/#license='+l.key);
   const terms='$99 for the first year and $149 a year after that, plus tax where it applies. Cancel anytime.';
-  assertIncludes('email: what a founder pays',w.S.mails[0].text,terms);assertIncludes('in the styled version too',w.S.mails[0].html,terms);
+  assertIncludes('email: what a founder pays',w.S.mails[0].text,terms);assertIncludes('in the styled version too',w.S.mails[0].html,terms);assertIncludes('and how to cancel',w.S.mails[0].text,'app.link.com');assertIncludes('styled',w.S.mails[0].html,'app.link.com');
   assertIncludes('the pricing page says the same',fs.existsSync(site)?fs.readFileSync(site,'utf8'):terms,terms);
   {const v=world();await v.buy();v.S.used=100;const c=await v.customer();const m=v.S.mails[0];assertIncludes('email at full price',m.text,'it’s $149 a year, plus tax');assertNotIncludes('without the founder price',m.text+m.html,'$99');
    const h=await(await v.req('GET','/thanks?session_id='+c.s.id)).text();assertIncludes('thank-you page at full price',h,'$149 a year, plus tax');assertNotIncludes('without the founder price',h,'$99')}
@@ -153,7 +153,7 @@ section('Cancellation email');
   sub.cancel_at_period_end=true;sub.canceled_at=t();await up(w,sub);await up(w,sub);await Promise.all([up(w,sub),up(w,sub)]);
   const m=got(w);assert('canceled in the trial, told five times: one email',m.length,1);assert('subject',m[0].subject,'Your Timeline Studio free trial is canceled');
   const end=new Date(sub.items.data[0].current_period_end*1000).toLocaleDateString('en-US',{timeZone:'UTC',year:'numeric',month:'long',day:'numeric'});
-  assertIncludes('no charge',m[0].text,'You won’t be charged.');assertIncludes('until when',m[0].text,'You keep Boardroom until '+end);assertNotIncludes('no talk of refunds: nothing was paid',m[0].text,'refund');assertIncludes('styled too',m[0].html,end);assertIncludes('explains what Link shows',m[0].text,'may keep listing the plan until that date');
+  assertIncludes('no charge',m[0].text,'You won’t be charged.');assertIncludes('until when',m[0].text,'You keep Boardroom until '+end);assertNotIncludes('no talk of refunds: nothing was paid',m[0].text,'refund');assertIncludes('styled too',m[0].html,end);assertIncludes('explains what Link shows',m[0].text,'it says “Cancellation scheduled”');
   sub.cancel_at_period_end=false;sub.canceled_at=null;await up(w,sub);skew=60;sub.cancel_at_period_end=true;sub.canceled_at=t();await up(w,sub);assert('went on, then canceled again: a second one',got(w).length,2);
   skew=31*DAY;sub.status='canceled';sub.ended_at=t();await w.event('customer.subscription.deleted',sub);assert('nothing more when it runs out',got(w).length,2)}
   {const w=world(),{sub,l}=await w.customer();skew=31*DAY;const{pi}=w.S.renew(sub);await up(w,sub);sub.cancel_at_period_end=true;sub.canceled_at=t();await up(w,sub);

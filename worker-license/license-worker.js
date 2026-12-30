@@ -217,13 +217,14 @@ export function keyMail(env, rows, again) {
     ...rows.map((r) => r.key + '\nTurn it on: ' + link(r.key) + '\n'),
     'Or open Timeline Studio, go to Settings > License & Upgrades and paste the key there. It works in every browser and computer you use.', '',
     ...(!again && l.trial && l.period_end ? [trialLine(l), ''] : []),
+    ...(again ? [] : ['To cancel or change your card, go to app.link.com, choose Timeline Studio and click “Manage subscription”.', '']),
     'Keep this email. If you lose the key, get it again at ' + env.BASE + '/recover', '', 'Questions? Just reply to this email.',
   ].join('\n');
   const html = '<div style="font:16px/1.5 -apple-system,Segoe UI,Arial,sans-serif;color:#1f2937;max-width:520px">'
     + '<p>' + esc(text.split('\n')[0]) + '</p>'
     + rows.map((r) => '<p style="font:600 18px/1.4 Consolas,Menlo,monospace;background:#f3f4f6;border-radius:8px;padding:14px 16px;margin:16px 0 12px">' + esc(r.key) + '</p>'
       + '<p style="margin:0 0 20px"><a href="' + esc(link(r.key)) + '" style="background:#2C5F7C;color:#fff;text-decoration:none;border-radius:8px;padding:10px 18px;display:inline-block">Open Timeline Studio with this key</a></p>').join('')
-    + text.split('\n').slice(2).filter((x) => /^(Or open|Your free|Keep|Questions)/.test(x)).map((x) => '<p>' + esc(x) + '</p>').join('') + '</div>';
+    + text.split('\n').slice(2).filter((x) => /^(Or open|Your free|To cancel|Keep|Questions)/.test(x)).map((x) => '<p>' + esc(x) + '</p>').join('') + '</div>';
   return { subject: again ? 'Your Timeline Studio license key' + (many ? 's' : '') : 'Welcome to Timeline Studio Boardroom: your license key', text, html };
 }
 const day = (s) => new Date(s * 1000).toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' });
@@ -266,7 +267,7 @@ export function cancelMail(env, l) {
   const lines = [
     l.trial ? 'Your ' + plan + 'free trial is canceled. You won’t be charged.' : 'Your ' + plan + 'subscription is canceled. You won’t be charged again.',
     (ended ? 'Your access has ended, and the app goes back to the Free plan.' : 'You keep Boardroom until ' + day(l.period_end) + '. After that, the app goes back to the Free plan.') + ' Your timelines are not affected.',
-    ...(ended ? [] : ['Link, which handles our payments, may keep listing the plan until that date. That’s normal, and you still won’t be charged.']),
+    ...(ended ? [] : ['Link (app.link.com), which handles our payments, may keep listing the plan until that date. That’s normal. To check, click “Manage subscription” there: it says “Cancellation scheduled”.']),
     ...(l.trial ? [] : ['Canceling doesn’t refund earlier payments. You can ask for a refund within 30 days of your first payment: ' + env.SITE + '/refund']),
     'Changed your mind, or didn’t cancel this yourself? Just reply to this email.',
   ];
