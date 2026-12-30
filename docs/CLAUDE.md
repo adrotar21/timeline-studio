@@ -17,7 +17,7 @@ Before handling a refund, cancellation, dispute, customer email or a change to p
 
 ## Versioning
 - **Scheme:** `0.x.0` = mini-major (feature batches), `0.x.y` = patch/bugfix. Pre-1.0 = beta.
-- **Current:** `v0.54.2` — Refund terms name the processing fees, as on the website and in the license emails. When they change, change all four: `refund.html` and `index.html` of the website, Settings in the app, `worker-license/`.
+- **Current:** `v0.54.2` — Refund terms name the processing fees, as on the website and in the license emails. When they change, change every place the support SOP lists (refund, pricing, terms and privacy pages, Settings in the app, `worker-license/`).
 - **Previous:** `v0.54.1` — One contact address everywhere: `support@timelinestudio.io` (app, site, license emails). It and `adam@` forward through Cloudflare Email Routing. The old support Gmail is still written into older downloaded copies.
 - **Earlier:** `v0.54.0` — Direct AI changes on live timelines: a switch per timeline in the ✨ AI panel, off by default, lets an AI set a status, progress or owner and add a note or link by itself (connector tool `make_changes`). Everything else stays a suggestion. The app checks each change again before it draws it (`ai/ai-core.js`), lists it under the AI's name and offers an undo. Only the app can write the switch. The GitHub Pages copy never falls back to a plan (`_loadLicense()`), and still has no live timelines or AI.
 - **Earlier:** `v0.53.0` — License keys from our own service (`worker-license/`, Stripe) instead of Lemon Squeezy. Keys made by Lemon Squeezy don't work any more (none were sold). Only a clear "no" from the service takes a plan away. Saved files no longer carry the license key.
