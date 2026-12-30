@@ -198,7 +198,7 @@ async function refunded(env, paymentIntent, charge) {
   const until = Math.max(0, ...((inv.lines && inv.lines.data) || []).map((l) => (l.period && l.period.end) || 0));
   const l = until ? await sync(env, sub, { refundedUntil: until }) : null;
   if (!charge || !l || l.reason !== 'refunded') return null; // a lost dispute, or an earlier year: nothing to tell
-  await env.DB.prepare('UPDATE licenses SET refund_cents = ?2 WHERE key = ?1 AND refund_cents IS NULL').bind(l.key, charge.currency === 'usd' ? charge.amount_refunded || 0 : 0).run();
+  await env.DB.prepare('UPDATE licenses SET refund_cents = ?2, refund_of = ?3 WHERE key = ?1 AND refund_cents IS NULL').bind(l.key, charge.currency === 'usd' ? charge.amount_refunded || 0 : 0, charge.amount || 0).run();
   return env.DB.prepare('SELECT * FROM licenses WHERE key = ?1').bind(l.key).first();
 }
 const subOfInvoice = (inv) => idOf(inv && inv.parent && inv.parent.subscription_details && inv.parent.subscription_details.subscription);
@@ -246,9 +246,13 @@ export async function mailNew(env, l) {
 
 const plain = (lines) => ({ text: lines.join('\n\n'),
   html: '<div style="font:16px/1.5 -apple-system,Segoe UI,Arial,sans-serif;color:#1f2937;max-width:520px">' + lines.map((x) => '<p>' + esc(x) + '</p>').join('') + '</div>' });
-export function refundMail(l) {
+const exact = (cents) => '$' + (cents / 100).toFixed(2);
+export function refundMail(env, l) {
   const lines = [
-    (l.refund_cents ? 'We’ve refunded ' + '$' + (l.refund_cents / 100).toFixed(2) + ' for Timeline Studio Boardroom.' : 'Your payment for Timeline Studio Boardroom has been refunded.') + ' It usually takes 5 to 10 business days to show up on your card or account.',
+    (!l.refund_cents ? 'Your payment for Timeline Studio Boardroom has been refunded.'
+      : l.refund_of > l.refund_cents ? 'We’ve refunded ' + exact(l.refund_cents) + ' of your ' + exact(l.refund_of) + ' payment for Timeline Studio Boardroom. The ' + exact(l.refund_of - l.refund_cents) + ' difference is the payment processing fee, which our refund policy doesn’t cover: ' + env.SITE + '/refund'
+        : 'We’ve refunded your full ' + exact(l.refund_cents) + ' payment for Timeline Studio Boardroom.'),
+    'The money usually takes 5 to 10 business days to show up on your card or account.',
     'Your subscription is canceled, so you won’t be charged again. There is nothing else you need to do.',
     'Your license key ending in ' + l.key.slice(-5) + ' no longer works, and the app goes back to the Free plan. Your timelines are not affected.',
     'Questions, or not what you wanted? Just reply to this email.',
@@ -258,7 +262,7 @@ export function refundMail(l) {
 /* Once per license; the hourly run tries again for a week */
 async function mailRefund(env, l) {
   if (!canMail(env) || !l.email || l.refund_cents === null || l.refund_mailed_at) return;
-  await mail(env, l.email, refundMail(l), 'refund-' + l.key);
+  await mail(env, l.email, refundMail(env, l), 'refund-' + l.key);
   await env.DB.prepare('UPDATE licenses SET refund_mailed_at = ?2 WHERE key = ?1').bind(l.key, now()).run();
 }
 
@@ -268,7 +272,7 @@ export function cancelMail(env, l) {
     l.trial ? 'Your ' + plan + 'free trial is canceled. You won’t be charged.' : 'Your ' + plan + 'subscription is canceled. You won’t be charged again.',
     (ended ? 'Your access has ended, and the app goes back to the Free plan.' : 'You keep Boardroom until ' + day(l.period_end) + '. After that, the app goes back to the Free plan.') + ' Your timelines are not affected.',
     ...(ended ? [] : ['Link (app.link.com), which handles our payments, may keep listing the plan until that date. That’s normal. To check, click “Manage subscription” there: it says “Cancellation scheduled”.']),
-    ...(l.trial ? [] : ['Canceling doesn’t refund earlier payments. You can ask for a refund within 30 days of your first payment: ' + env.SITE + '/refund']),
+    ...(l.trial ? [] : ['Canceling doesn’t refund earlier payments. You can ask for a refund, minus processing fees, within 30 days of your first payment: ' + env.SITE + '/refund']),
     'Changed your mind, or didn’t cancel this yourself? Just reply to this email.',
   ];
   return { subject: 'Your Timeline Studio ' + (l.trial ? 'free trial' : 'subscription') + ' is canceled', ...plain(lines) };

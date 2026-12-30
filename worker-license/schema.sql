@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS licenses (
   founder INTEGER NOT NULL DEFAULT 0 -- 1 = pays the founder price in the first year (added 2026-12-30)
   ,refund_cents INTEGER              -- paid back; set once, starts the refund email (0 = not in dollars; added 2026-12-30)
   ,refund_mailed_at INTEGER          -- (added 2026-12-30)
+  ,refund_of INTEGER                 -- the payment that was paid back, in cents (added 2026-12-30)
   ,cancel_mail INTEGER               -- cancellation email: below 0 = to be sent, above 0 = sent (added 2026-12-30)
 );
 CREATE INDEX IF NOT EXISTS licenses_email ON licenses (email);
