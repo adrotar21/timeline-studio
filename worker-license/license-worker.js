@@ -32,6 +32,7 @@ const EVENTS = [
 const SETUP = '1:' + PLAN.lookup + ':' + PLAN.founder.coupon;
 const RENEW_GRACE = 3 * DAY;   // Stripe charges a little after a period ends
 const UNPAID_GRACE = 14 * DAY; // while Stripe retries a card that failed
+const REFUND_SHARE = 0.85;      // this much of a payment back counts as all of it: the policy allows keeping the processing fees
 const THANKS_DAYS = 2;         // how long the thank-you page shows the key
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -142,10 +143,10 @@ export function accessFrom(sub, refundedUntil) {
   const start = it.current_period_start || sub.start_date || 0, end = it.current_period_end || null;
   const stops = sub.cancel_at || (sub.cancel_at_period_end ? end : null);
   const a = { status: 'active', reason: null, period_end: stops || end, renews: stops ? 0 : 1, trial: sub.status === 'trialing' ? 1 : 0, access_until: null };
+  if (refundedUntil && end && end <= refundedUntil) return { ...a, status: 'ended', reason: 'refunded', renews: 0, trial: 0, access_until: now() };
   if (sub.status === 'active' || sub.status === 'trialing') a.access_until = stops || (end ? end + RENEW_GRACE : null);
   else if (sub.status === 'past_due') a.access_until = Math.min(start + UNPAID_GRACE, stops || Infinity);
   else return { ...a, status: 'ended', renews: 0, trial: 0, reason: sub.status === 'canceled' ? 'canceled' : 'unpaid', access_until: sub.ended_at || now() };
-  if (refundedUntil && end && end <= refundedUntil) return { ...a, status: 'ended', reason: 'refunded', renews: 0, trial: 0, access_until: now() };
   return a;
 }
 /* Reads the subscription and updates its license, if there is one */
@@ -160,6 +161,9 @@ export async function sync(env, subId, extra) {
   await env.DB.prepare(`UPDATE licenses SET status = ?2, reason = ?3, access_until = ?4, period_end = ?5, renews = ?6, trial = ?7, synced_at = ?8,
     refunded_until = MAX(COALESCE(refunded_until, 0), ?9) WHERE key = ?1 AND synced_at <= ?8`)
     .bind(row.key, a.status, a.reason, a.access_until, a.period_end, a.renews, a.trial, asked, refunded || 0).run();
+  /* Whoever got their money back must never be charged again. If this fails, Stripe's message comes again and the
+     hourly run looks at it too. Canceling takes no money and gives none back. */
+  if (a.reason === 'refunded' && sub.status !== 'canceled' && sub.status !== 'incomplete_expired') await stripe(env, 'DELETE', 'subscriptions/' + seg(subId));
   return env.DB.prepare('SELECT * FROM licenses WHERE key = ?1').bind(row.key).first();
 }
 /* Gives a finished checkout its license. Called by Stripe's message and by the thank-you page, whichever is first. */
@@ -179,15 +183,18 @@ export async function fulfil(env, sessionId) {
   const license = await env.DB.prepare('SELECT * FROM licenses WHERE subscription = ?1').bind(sub.id).first();
   return { session: s, license };
 }
-/* A payment that was paid back in full (or lost in a dispute) ends the period it paid for */
-async function refunded(env, paymentIntent) {
-  if (!paymentIntent) return;
+/* A payment that was paid back in full (or lost in a dispute) ends the period it paid for, and the subscription */
+async function refunded(env, paymentIntent, charge) {
+  if (!paymentIntent) return null;
   const r = await stripe(env, 'GET', 'invoice_payments', { payment: { type: 'payment_intent', payment_intent: paymentIntent }, expand: ['data.invoice'], limit: 1 });
   const inv = r.data[0] && r.data[0].invoice;
   const sub = subOfInvoice(inv);
-  if (!sub) return;
+  if (!sub) return null;
   const until = Math.max(0, ...((inv.lines && inv.lines.data) || []).map((l) => (l.period && l.period.end) || 0));
-  if (until) await sync(env, sub, { refundedUntil: until });
+  const l = until ? await sync(env, sub, { refundedUntil: until }) : null;
+  if (!charge || !l || l.reason !== 'refunded') return null; // a lost dispute, or an earlier year: nothing to tell
+  await env.DB.prepare('UPDATE licenses SET refund_cents = ?2 WHERE key = ?1 AND refund_cents IS NULL').bind(l.key, charge.currency === 'usd' ? charge.amount_refunded || 0 : 0).run();
+  return env.DB.prepare('SELECT * FROM licenses WHERE key = ?1').bind(l.key).first();
 }
 const subOfInvoice = (inv) => idOf(inv && inv.parent && inv.parent.subscription_details && inv.parent.subscription_details.subscription);
 
@@ -231,12 +238,29 @@ export async function mailNew(env, l) {
   await env.DB.prepare('UPDATE licenses SET emailed_at = ?2 WHERE key = ?1').bind(l.key, now()).run();
 }
 
+export function refundMail(l) {
+  const lines = [
+    (l.refund_cents ? 'We’ve refunded ' + '$' + (l.refund_cents / 100).toFixed(2) + ' for Timeline Studio Boardroom.' : 'Your payment for Timeline Studio Boardroom has been refunded.') + ' It usually takes 5 to 10 business days to show up on your card or account.',
+    'Your subscription is canceled, so you won’t be charged again. There is nothing else you need to do.',
+    'Your license key ending in ' + l.key.slice(-5) + ' no longer works, and the app goes back to the Free plan. Your timelines are not affected.',
+    'Questions, or not what you wanted? Just reply to this email.',
+  ];
+  return { subject: 'Your refund is on its way and your subscription is canceled', text: lines.join('\n\n'),
+    html: '<div style="font:16px/1.5 -apple-system,Segoe UI,Arial,sans-serif;color:#1f2937;max-width:520px">' + lines.map((x) => '<p>' + esc(x) + '</p>').join('') + '</div>' };
+}
+/* Once per license; the hourly run tries again for a week */
+async function mailRefund(env, l) {
+  if (!canMail(env) || !l.email || l.refund_cents === null || l.refund_mailed_at) return;
+  await mail(env, l.email, refundMail(l), 'refund-' + l.key);
+  await env.DB.prepare('UPDATE licenses SET refund_mailed_at = ?2 WHERE key = ?1').bind(l.key, now()).run();
+}
+
 /* ── Is this key good? ───────────────────────────────────────────────── */
 const WHY = {
   unknown: 'This license key wasn’t found. Check it for typos.',
   canceled: 'This subscription has ended.',
   unpaid: 'The last payment didn’t go through, so this license has ended.',
-  refunded: 'This license was refunded and no longer works.',
+  refunded: 'This license was refunded and its subscription is canceled. You won’t be charged again.',
   expired: 'This license has expired.',
 };
 const no = (code) => ({ valid: false, code, message: WHY[code] || WHY.expired });
@@ -287,7 +311,11 @@ async function onEvent(ev, o, env, ctx) {
   } else if (ev.type === 'checkout.session.expired') {
     await env.DB.prepare("UPDATE checkouts SET state = 'expired', finished_at = ?2 WHERE session = ?1 AND state = 'started'").bind(o.id, now()).run();
   } else if (ev.type.startsWith('customer.subscription.')) await sync(env, o.id);
-  else if (ev.type === 'charge.refunded') { if (o.refunded) await refunded(env, idOf(o.payment_intent)); }
+  else if (ev.type === 'charge.refunded') {
+    if (!o.refunded && !(o.amount_refunded >= o.amount * REFUND_SHARE)) return;
+    const l = await refunded(env, idOf(o.payment_intent), o); // the subscription is canceled by now, so the email is true
+    if (l) ctx.waitUntil(mailRefund(env, l).catch((e) => note(env, 'refund email', e)));
+  }
   else if (ev.type === 'charge.dispute.closed') { if (o.status === 'lost') await refunded(env, idOf(o.payment_intent)); }
   else if (ev.type.startsWith('invoice.')) { const s = subOfInvoice(o); if (s) await sync(env, s); }
 }
@@ -445,6 +473,8 @@ export async function hourly(env) {
   const t = now();
   const mails = (await env.DB.prepare("SELECT * FROM licenses WHERE source = 'stripe' AND emailed_at IS NULL AND email IS NOT NULL AND email_tries < 8 AND created_at > ?1 LIMIT 5").bind(t - 7 * DAY).all()).results;
   for (const l of mails) await mailNew(env, l).catch(() => {});
+  const refunds = (await env.DB.prepare("SELECT * FROM licenses WHERE reason = 'refunded' AND refund_cents IS NOT NULL AND refund_mailed_at IS NULL AND access_until > ?1 LIMIT 5").bind(t - 7 * DAY).all()).results;
+  for (const l of refunds) await mailRefund(env, l).catch(() => {});
   const old = (await env.DB.prepare("SELECT subscription FROM licenses WHERE source = 'stripe' AND synced_at < ?1 AND (status = 'active' OR access_until > ?2) ORDER BY synced_at LIMIT 25").bind(t - DAY, t - 30 * DAY).all()).results;
   for (const l of old) await sync(env, l.subscription).catch(() => {});
 }

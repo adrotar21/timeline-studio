@@ -29,8 +29,8 @@ The GitHub Pages copy never calls either.
 | Trial, paid year | works, plus 3 days while Stripe charges |
 | Canceled | works until the end of the trial or paid year |
 | Card failed | works for 14 more days while Stripe retries; a new card brings it back |
-| Paid back in full, dispute lost | ends at once. **Cancel the subscription too**, or Stripe charges again next year |
-| Paid back in part | no change |
+| Paid back (85% or more, so keeping the processing fees counts too), dispute lost | ends at once, and **the Worker cancels the subscription**, so nothing is charged again. After a refund it emails the customer that both happened |
+| Paid back in part | no change, the subscription goes on |
 
 Only a clear "no" takes a plan away. When Stripe, the database or the connection is down, the app leaves the plan as it is,
 for up to 30 days past its date. Missed messages from Stripe are caught by an hourly run (each license is looked at daily).
@@ -40,8 +40,8 @@ for up to 30 days past its date. Missed messages from Stripe are caught by an ho
 Secrets (Workers & Pages > the Worker > Settings > Variables and Secrets, type **Secret**):
 
 - `STRIPE_KEY`: `sk_live_…` or a restricted `rk_live_…` for the real one, `sk_test_…` for the test copy. A key of the wrong kind
-  is never used. A restricted key needs write access to Products, Prices, Coupons, Checkout Sessions and Webhook Endpoints, and
-  read access to Subscriptions, Invoices, Customers and Charges.
+  is never used. A restricted key needs write access to Products, Prices, Coupons, Checkout Sessions, Webhook Endpoints and Subscriptions, and
+  read access to Invoices, Customers and Charges.
 - `RESEND_KEY`: sends the emails, from the domain verified at resend.com.
 
 Everything in Stripe (product, price, coupon, webhook) is made by the Worker itself within an hour of getting its key, or at the first

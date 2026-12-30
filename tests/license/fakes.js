@@ -53,6 +53,7 @@ function makeStripe(clock){
     }
     if(m==='GET'&&path.startsWith('checkout/sessions/')){x=S.sessions[path.slice(18)];if(!x)return err(404,'resource_missing');const{_p,...pub}=x;return res(200,{...pub,subscription:x.subscription&&p.expand?S.subs[x.subscription]:x.subscription})}
     if(m==='GET'&&path.startsWith('subscriptions/')){x=S.subs[path.slice(14)];return x?res(200,x):err(404,'resource_missing')}
+    if(m==='DELETE'&&path.startsWith('subscriptions/')){x=S.subs[path.slice(14)];if(!x||x.status==='canceled')return err(404,'resource_missing');x.status='canceled';x.ended_at=clock();return res(200,x)}
     if(m==='GET'&&path==='invoice_payments'){x=S.invoicePayments[p.payment.payment_intent];return res(200,{data:x?[{invoice:x}]:[]})}
     return err(404,'unknown_path',m+' '+path);
   };

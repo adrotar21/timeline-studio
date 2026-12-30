@@ -119,15 +119,30 @@ section('Through the years');
 
 section('Refunds and disputes');
 {
-  const w=world(),{sub,l}=await w.customer();skew=31*DAY;const{pi}=w.S.renew(sub);await w.event('customer.subscription.updated',sub);
-  await w.event('charge.refunded',{refunded:false,payment_intent:pi});assertT('part of the money back: keeps working',(await w.check(l.key)).valid);
-  await w.event('charge.refunded',{refunded:true,payment_intent:pi});let c=await w.check(l.key);assert('all of it back: ends',c.code,'refunded');
-  await w.event('customer.subscription.updated',sub);assert('a later message doesn’t bring it back',(await w.check(l.key)).code,'refunded');
-  skew=396*DAY;w.S.renew(sub);await w.event('customer.subscription.updated',sub);assertT('a new paid year does',(await w.check(l.key)).valid);
-  await w.event('charge.refunded',{refunded:true,payment_intent:pi});assertT('last year’s money back leaves this year alone',(await w.check(l.key)).valid);
-  assert('a refund for something else',await w.event('charge.refunded',{refunded:true,payment_intent:'pi_other'}),200);
-  const d=world(),x=await d.customer();skew=31*DAY;const y=d.S.renew(x.sub);await d.event('customer.subscription.updated',x.sub);
-  await d.event('charge.dispute.closed',{status:'won',payment_intent:y.pi});assertT('dispute won',(await d.check(x.l.key)).valid);await d.event('charge.dispute.closed',{status:'lost',payment_intent:y.pi});assertF('dispute lost',(await d.check(x.l.key)).valid);
+  const paid=async()=>{const w=world(),{sub,l}=await w.customer();skew=31*DAY;const{pi}=w.S.renew(sub);await w.event('customer.subscription.updated',sub);return{w,sub,l,pi}};
+  const cancels=w=>w.S.calls.filter(c=>c.startsWith('DELETE subscriptions/')).length;
+  {const{w,sub,l,pi}=await paid();
+  await w.event('charge.refunded',{refunded:false,amount:9900,amount_refunded:2000,currency:'usd',payment_intent:pi});assertT('part of the money back: keeps working',(await w.check(l.key)).valid);assert('and stays subscribed',sub.status,'active');
+  await w.event('charge.refunded',{refunded:true,amount:9900,amount_refunded:9900,currency:'usd',payment_intent:pi});assert('all of it back: the key ends',(await w.check(l.key)).code,'refunded');
+  assert('and the subscription, so no renewal is charged',sub.status,'canceled');
+  await w.event('customer.subscription.deleted',sub);await w.event('charge.refunded',{refunded:true,amount:9900,amount_refunded:9900,currency:'usd',payment_intent:pi});
+  const m=w.S.mails.filter(x=>/refund/i.test(x.subject));assert('one refund email',m.length,1);assert('to the customer',m[0].to[0],'pat@example.com');
+  for(const x of['$99.00','subscription is canceled','won’t be charged again','ending in '+l.key.slice(-5)]){assertIncludes('it says: '+x,m[0].text,x);assertIncludes('styled too',m[0].html,x)}
+  assertIncludes('and the app says the same',(await w.check(l.key)).message,'You won’t be charged again');
+  assert('still says refunded afterwards',(await w.check(l.key)).code,'refunded');assert('canceled once',cancels(w),1);
+  assert('a refund for something else',await w.event('charge.refunded',{refunded:true,payment_intent:'pi_other'}),200)}
+  {const{w,sub,l,pi}=await paid();skew=396*DAY;w.S.renew(sub);await w.event('customer.subscription.updated',sub);
+  await w.event('charge.refunded',{refunded:true,amount:9900,amount_refunded:9900,currency:'usd',payment_intent:pi});assertT('last year’s money back leaves this paid year alone',(await w.check(l.key)).valid);assert('and the subscription',sub.status+cancels(w),'active0')}
+  {const{w,sub,pi}=await paid(),real=w.env.FETCH;w.env.FETCH=(u,i)=>i.method==='DELETE'?Promise.resolve(new Response('{}',{status:500})):real(u,i);
+  assert('canceling fails: Stripe is asked to tell us again',await w.event('charge.refunded',{refunded:true,amount:9900,amount_refunded:9900,currency:'usd',payment_intent:pi}),500);assert('not canceled yet',sub.status,'active');
+  w.env.FETCH=real;skew=33*DAY;await w.hourly();assert('the hourly run does it, even without another message',sub.status,'canceled')}
+  {const{w,sub,l,pi}=await paid();await w.event('charge.refunded',{refunded:false,amount:9900,amount_refunded:9237,currency:'usd',payment_intent:pi});
+  assert('all but the processing fees: ends the key',(await w.check(l.key)).code,'refunded');assert('and the subscription',sub.status,'canceled');assertIncludes('email names the real amount',w.S.mails.pop().text,'$92.37')}
+  {const{w,sub,pi}=await paid();w.S.mailDown=true;await w.event('charge.refunded',{refunded:true,amount:9900,amount_refunded:9900,currency:'usd',payment_intent:pi});assert('mail down: canceled all the same',sub.status,'canceled');const n=w.S.mails.length;
+  w.S.mailDown=false;await w.hourly();await w.hourly();assert('the refund email follows, once',w.S.mails.length-n,1)}
+  {const{w,sub,l,pi}=await paid();await w.event('charge.dispute.closed',{status:'won',payment_intent:pi});assertT('dispute won: nothing changes',(await w.check(l.key)).valid&&sub.status==='active');
+  await w.event('charge.dispute.closed',{status:'lost',payment_intent:pi});assertF('dispute lost: the key ends',(await w.check(l.key)).valid);assert('without a refund email from us',w.S.mails.filter(x=>/refund/i.test(x.subject)).length,0);assert('and the subscription',sub.status,'canceled')}
+  {const w=world(),{sub,l}=await w.customer();sub.cancel_at_period_end=true;await w.event('customer.subscription.updated',sub);assertT('a plain cancellation keeps working to its end',(await w.check(l.key)).valid);assert('nothing is canceled twice',cancels(w),0)}
 }
 
 section('Never a wrong no');

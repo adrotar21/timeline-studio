@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS licenses (
   email_tries INTEGER NOT NULL DEFAULT 0,
   recovered_at INTEGER,              -- last "send me my key" email
   founder INTEGER NOT NULL DEFAULT 0 -- 1 = pays the founder price in the first year (added 2026-12-30)
+  ,refund_cents INTEGER              -- paid back; set once, starts the refund email (0 = not in dollars; added 2026-12-30)
+  ,refund_mailed_at INTEGER          -- (added 2026-12-30)
 );
 CREATE INDEX IF NOT EXISTS licenses_email ON licenses (email);
 CREATE INDEX IF NOT EXISTS licenses_synced ON licenses (synced_at);
