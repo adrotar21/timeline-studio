@@ -55,6 +55,7 @@ const LOOKS=Object.values(LOOK).concat(Object.values(WORK));
 const at=(o,f)=>f.get?f.get(o):o[f.k]===undefined||o[f.k]===null?f.def:o[f.k];
 /* settings of the whole timeline, the same for everyone who has it open. heavy = changes how dates are worked out */
 const sd=(k,l,t,def)=>({l,t,get:p=>{const v=(p.statusDisplay||{})[k];return v===undefined?def:v},put:(p,v)=>{(p.statusDisplay||(p.statusDisplay={}))[k]=v}});
+const rules=p=>p.schedRules>=2;
 const SET={
   timeline_name:{k:'name',l:'Timeline name',t:{...TXT(300),in:v=>text(v,300)||undefined}},
   theme:{k:'theme',l:'Theme',t:ONE({warm:'warm',cool:'cool',light:'light',dark:'midnight'}),def:'warm'},text_size:{k:'fontSize',l:'Text size',t:NUM(8,20),def:11},
@@ -69,7 +70,9 @@ const SET={
   watermark:{k:'watermark',l:'Date stamp',t:BOOL,def:false},watermark_date:{k:'wmDate',l:'Date stamp says',t:DAY,def:''},watermark_position:{k:'wmPos',l:'Date stamp position',t:ONE(['bottom-center','bottom-left','bottom-right','top-center','top-left','top-right']),def:'bottom-center'},watermark_owner:{k:'wmShowOwner',l:'Owner in the date stamp',t:BOOL,def:false},
   countdown_to:{l:'Count weeks to',item:true,t:{js:'string',d:'the id of a milestone, or "" to turn it off. Every item then shows, under its bar, how many weeks it is from that milestone',in:v=>v===''?'':id(v)||undefined,out:v=>v},get:p=>p.tttEnabled?p.tttMilestoneId||'':'',put:(p,v)=>{p.tttEnabled=!!v;if(v)p.tttMilestoneId=v}},
   skip_weekends_and_holidays:{k:'scheduleAroundNonWorking',l:'Work days skip weekends and holidays',t:BOOL,def:true,heavy:true},
-  scheduling:{k:'schedulingMode',l:'Scheduling',t:ONE({manual:'manual',automatic:'scheduled'}),def:'manual',heavy:true},
+  scheduling:{k:'schedulingMode',l:'Scheduling',t:ONE({manual:'manual',automatic:'scheduled'}),def:'manual',heavy:true,
+    /* with the current date rules this only says what new items start as; each item is on auto unless it is pinned */
+    get:p=>rules(p)?p.autoNew?'scheduled':'manual':p.schedulingMode||'manual',put:(p,v)=>{if(rules(p))p.autoNew=v==='scheduled';else p.schedulingMode=v}},
 };
 const TYPES=['FS','SS','FF','SF'],depId=d=>typeof d==='string'?d:d.id,dep=d=>typeof d==='string'?{id:d,type:'FS',lag:0}:{id:d.id,type:d.type||'FS',lag:+d.lag||0};
 const holId=h=>h.start+' '+h.name;
@@ -85,14 +88,14 @@ function outline(p,today){
     timeline:p.name,today,
     lanes:p.swimlanes.map(l=>({name:l.name,color:l.color,owner:who(l.ownerId),sub_lanes:(l.subSwimlanes||[]).length?l.subSwimlanes.map(s=>who(s.ownerId)?{name:s.name,owner:who(s.ownerId)}:s.name):undefined})),
     statuses:(p.statusDefs||[]).map(s=>s.name).filter(Boolean),
-    dependent_items_move_by_themselves:p.schedulingMode==='scheduled',
+    dependent_items_move_by_themselves:rules(p)?'yes, except the pinned ones':p.schedulingMode==='scheduled',
     items:p.items.map(i=>{
       const l=lanes.get(i.swimlaneId),s=l&&(l.subSwimlanes||[]).find(x=>x.id===i.subSwimId),look={};
       for(const k in LOOK){const f=LOOK[k],v=at(i,f);if((!f.only||f.only===i.type)&&v!==f.def)look[k]=f.t.out(v)}
       return{id:i.id,type:i.type,name:i.name,lane:l&&l.name,sub_lane:s&&s.name,
         ...(i.type==='task'?{start:i.startDate,end:i.endDate}:{date:i.date}),
         owner:i.owner||undefined,status:st.get(i.status)||undefined,progress:i.type==='task'&&i.progress?i.progress:undefined,
-        ...(i.type==='task'&&i.durMode==='work'?{days_counted:'work days only'}:{}),pinned:i.pinned||undefined,
+        ...(i.type==='task'&&i.durMode==='work'&&!rules(p)?{days_counted:'work days only'}:{}),pinned:i.pinned||undefined,no_earlier_than:!i.pinned&&i.noEarlier||undefined,
         notes:i.notes||undefined,links:i.links&&i.links.length?i.links.map(k=>({name:k.name,url:k.url})):undefined,
         comes_after:(i.deps||[]).length?i.deps.map(d=>{d=dep(d);return{id:d.id,...(d.type!=='FS'?{type:d.type}:{}),...(d.lag?{lag_days:d.lag}:{})}}):undefined,look:some(look)};
     }),
@@ -285,10 +288,10 @@ function normalize(p,asked){
 const alone=c=>c.a==='del'||!!(c.set.delDeps||c.set.delLink||c.set.hidden||has(c.set,'notes'))||c.k==='set'&&!!(SET[c.id]||{}).heavy;
 /* Items that come after a moved one but were left alone: worth a word to the AI and to the person */
 function knockOn(p,list){
-  if(p.schedulingMode==='scheduled')return[];
+  if(p.schedulingMode==='scheduled'&&!rules(p))return[];
   const item=list.filter(e=>!e.k),later=new Map();for(const e of item)if(e.a==='edit'){const n=e.set.endDate||e.set.date,o=e.was.endDate||e.was.date;if(n&&o&&n>o)later.set(e.id,n)}
   const inList=new Set(item.map(e=>e.id)),r=[];
-  for(const i of p.items)if(!inList.has(i.id))for(const d of i.deps||[]){const q=depId(d),e=later.get(q),s=i.type==='task'?i.startDate:i.date;if(e&&(d.type||'FS')==='FS'&&s<=e){r.push({id:i.id,name:i.name,date:s,after:(p.items.find(x=>x.id===q)||{}).name});break}}
+  for(const i of p.items)if(!inList.has(i.id)&&(i.pinned||!rules(p)))for(const d of i.deps||[]){const q=depId(d),e=later.get(q),s=i.type==='task'?i.startDate:i.date;if(e&&(d.type||'FS')==='FS'&&s<=e){r.push({id:i.id,name:i.name,date:s,after:(p.items.find(x=>x.id===q)||{}).name});break}}
   return r;
 }
 /* What was understood, for the AI to check its own work */
@@ -398,6 +401,6 @@ const RULES=[
 ];
 const lines=T=>Object.entries(T).map(([k,f])=>k+': '+f.t.d+(f.only?' ('+f.only+'s only)':'')).join('; ');
 const HELP={look:lines(LOOK),settings:lines(SET)+'. Zoom, week or month scale, row height and what is locked are each person\'s own choice and can\'t be set for others: say so if someone asks'};
-root.TLSAI={BUILD:'2026-12-30c',has,outline,part,normalize,knockOn,losses,brief,alone,clean,text,web,isDate,viewLists,dep,at,holId,RULES,TWO,NOW,small,checkNow,put,back,refused,MAX,LOOK,WORK,LOOKS,SET,HELP};
+root.TLSAI={BUILD:'2026-12-30d',has,outline,part,normalize,knockOn,losses,brief,alone,clean,text,web,isDate,viewLists,dep,at,holId,RULES,TWO,NOW,small,checkNow,put,back,refused,MAX,LOOK,WORK,LOOKS,SET,HELP};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.TLSAI;
 })(typeof window!=='undefined'?window:globalThis);

@@ -4,7 +4,7 @@
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Timeline Studio</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2264%22%20height%3D%2264%22%20viewBox%3D%220%200%2032%2032%22%3E%3ClinearGradient%20id%3D%22g%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20stop-color%3D%22%234e81ee%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%232b4dd0%22%2F%3E%3C%2FlinearGradient%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%228%22%20fill%3D%22url(%23g)%22%2F%3E%3Cg%20fill%3D%22%23fff%22%3E%3Crect%20x%3D%228%22%20y%3D%2210%22%20width%3D%2210%22%20height%3D%223%22%20rx%3D%221.5%22%2F%3E%3Crect%20x%3D%2211%22%20y%3D%2215%22%20width%3D%2213%22%20height%3D%223%22%20rx%3D%221.5%22%20opacity%3D%22.7%22%2F%3E%3Crect%20x%3D%229%22%20y%3D%2220%22%20width%3D%228%22%20height%3D%223%22%20rx%3D%221.5%22%20opacity%3D%22.5%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
-  <link rel="stylesheet" href="styles.css?v=2026-12-30c">
+  <link rel="stylesheet" href="styles.css?v=2026-12-30d">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <meta property="og:title" content="Timeline Studio">
@@ -162,10 +162,12 @@
           <div class="save-dd-item" id="btn-lock" data-tooltip="Lock or unlock item dragging<br>on the timeline<br><span style='font-size:9px;opacity:.7'>Tip: Hold Shift while dragging to keep<br>dates and only move between rows</span>"><span>🔓</span> <span id="lock-label">Unlocked</span></div>
           <div class="save-dd-item" id="btn-hide" data-tooltip="Toggle visibility of items marked<br>as hidden · Shows them at 30% opacity<br>when off"><span>👁</span> <span id="hide-label">Visible</span></div>
           <div class="save-dd-item" id="btn-crit-path" data-tooltip="Highlight items with zero slack —<br>any delay on these delays the<br>entire project"><span>🔥</span> Critical Path</div>
-          <div class="save-dd-item" id="btn-propagate-sel" data-tooltip="Push date changes to downstream<br>dependent items · Manual mode only<br>Ctrl+Shift+P"><span>🔀</span> Propagate Selection</div>
+          <div class="save-dd-item" id="btn-propagate-sel" data-tooltip="Move the items after the selected ones<br>to where their links allow<br>Ctrl+Shift+P"><span>🔀</span> <span id="propagate-label">Propagate Selection</span></div>
           <div class="dd-hint hidden" id="propagate-hint"></div>
           <div class="dd-sep"></div>
-          <div class="save-dd-item" id="btn-toggle-sched" data-tooltip="Switch between Manual and<br>Auto-Scheduled modes · Auto mode<br>computes dates from dependencies<br>· Shows confirmation if dates change"><span>📐</span> <span id="toggle-sched-label">Switch to Auto-Scheduled</span></div>
+          <div class="save-dd-item" id="btn-toggle-sched" data-tooltip="Auto items follow their links.<br>Pinned or Manual ones hold<br>the dates you gave them"><span>📐</span> <span id="toggle-sched-label">Switch to Auto-Scheduled</span></div>
+          <div class="save-dd-item hidden" id="btn-all-auto" data-tooltip="Let every pinned item follow its links<br>· Shows first which dates change"><span>📐</span> Set All to Auto…</div>
+          <div class="save-dd-item hidden" id="btn-rules" data-tooltip="This timeline keeps the date rules it was<br>made with. See what the current ones<br>would change before you decide"><span>🗓</span> Update Date Rules…</div>
           <div class="save-dd-item" id="btn-lasso" data-tooltip="Click and drag to select multiple<br>items on the timeline"><span>⬚</span> Lasso Select</div>
           <div class="save-dd-item" id="btn-pan" data-tooltip="Click and drag to scroll the<br>timeline instead of selecting items"><span>✋</span> Pan Mode</div>
           <div class="dd-sep"></div>
@@ -253,7 +255,8 @@
   <div class="pill-group hidden" id="pill-group" role="status" aria-label="Modes and selection">
     <div class="pill pill-lock hidden" id="pill-lock" data-tooltip="Timeline is locked — click ✕ to unlock"><span class="pill-icon">🔒</span><span class="pill-text">Locked</span><button class="pill-x" data-pill="lock" aria-label="Unlock">&times;</button></div>
     <div class="pill pill-hide hidden" id="pill-hide" data-tooltip="Hidden items are concealed — click ✕ to show all"><span class="pill-icon">👁</span><span class="pill-count"></span><span class="pill-text">Hidden (<span class="pill-hide-ct">0</span>)</span><button class="pill-x" data-pill="hide" aria-label="Show hidden items">&times;</button></div>
-    <div class="pill pill-auto hidden" id="pill-auto" data-tooltip="Auto-Scheduled mode — click ✕ to switch to Manual"><span class="pill-icon">📐</span><span class="pill-text">Auto-scheduled</span><button class="pill-x" data-pill="auto" aria-label="Switch to Manual">&times;</button></div>
+    <div class="pill pill-rules hidden" id="pill-rules"><span class="pill-icon">🗓</span><span class="pill-text">The critical path here uses earlier rules</span><button class="pill-link" id="btn-rules-see">See what would change</button><button class="pill-x" data-pill="rules" aria-label="Hide this note">&times;</button></div>
+    <div class="pill pill-auto hidden" id="pill-auto" data-tooltip="Items on Auto follow their links. Click ✕ to go back to dates that stay where you put them"><span class="pill-icon">📐</span><span class="pill-text">Auto-scheduled</span><button class="pill-x" data-pill="auto" aria-label="Switch to Manual">&times;</button></div>
     <div class="pill pill-fp hidden" id="pill-fp" data-tooltip="Format Painter active — click items to apply formatting"><span class="pill-icon">🖌</span><span class="pill-text">Painting format</span><button class="pill-x" data-pill="fp" aria-label="Stop painting">&times;</button></div>
     <div class="pill pill-sel hidden" id="pill-sel" data-tooltip="Items selected — click ✕ to clear selection"><span class="pill-icon">✓</span><span class="pill-count"></span><span class="pill-text">Selected (<span class="pill-sel-ct">0</span>)</span><button class="pill-x" data-pill="sel" aria-label="Clear selection">&times;</button></div>
     <div class="pill pill-cp hidden" id="pill-cp" data-tooltip="Critical Path active — click ✕ to turn off"><span class="pill-icon">🔥</span><span class="pill-text">Critical Path</span><button class="pill-x" data-pill="cp" aria-label="Turn off Critical Path">&times;</button></div>
@@ -284,7 +287,7 @@
       <div class="ctx-submenu" id="ctx-status-sub"></div>
     </div>
     <div class="ctx-item" data-action="toggle-hidden">Toggle Hidden</div>
-    <div class="ctx-item" data-action="toggle-pin">📌 Toggle Pin</div>
+    <div class="ctx-item" data-action="toggle-pin" id="ctx-pin">📌 Toggle Pin</div>
     <div class="ctx-sep"></div>
     <div class="ctx-item" data-action="auto-arrange">⚡ Auto-Arrange</div>
     <div class="ctx-item" data-action="clear-deps">Clear Dependencies</div>
@@ -520,20 +523,24 @@
 
         <!-- ═══ SCHEDULING (gains: Schedule Around) ═══ -->
         <div class="settings-section" id="sect-scheduling"><div class="settings-section-title">Scheduling</div>
-          <div class="form-group"><label>Scheduling Mode</label>
+          <div class="form-group"><label><span data-rules="old">Scheduling Mode</span><span data-rules="new" class="hidden">New items start as</span></label>
             <div id="sched-mode-cards" style="display:flex;gap:8px;margin-top:4px">
               <div class="sched-card active" data-mode="manual" style="flex:1;padding:10px;border:2px solid var(--acc);border-radius:6px;cursor:pointer;font-size:11px;background:var(--bg2)">
                 <div style="font-weight:700;margin-bottom:4px">✅ Manual</div>
-                <div style="color:var(--tx3);line-height:1.4">You control all dates directly. Dependencies are visual. Use <em>Propagate</em> to push changes downstream.</div>
+                <div data-rules="new" class="hidden" style="color:var(--tx3);line-height:1.4">Holds the date you give it. Links are drawn, and turn red when it starts too early for them.</div>
+                <div data-rules="old" style="color:var(--tx3);line-height:1.4">You control all dates directly. Dependencies are visual. Use <em>Propagate</em> to push changes downstream.</div>
               </div>
               <div class="sched-card" data-mode="scheduled" style="flex:1;padding:10px;border:2px solid var(--brd);border-radius:6px;cursor:pointer;font-size:11px;background:var(--bg2)">
                 <div style="font-weight:700;margin-bottom:4px">◻ Auto-Scheduled</div>
-                <div style="color:var(--tx3);line-height:1.4">Dates auto-calculate from dependencies and durations. Move a predecessor and successors follow.</div>
+                <div data-rules="new" class="hidden" style="color:var(--tx3);line-height:1.4">Follows its links. Move what comes before, and it moves too.</div>
+                <div data-rules="old" style="color:var(--tx3);line-height:1.4">Dates auto-calculate from dependencies and durations. Move a predecessor and successors follow.</div>
               </div>
             </div>
           </div>
           <div class="form-group" style="margin-top:8px"><label><input type="checkbox" id="s-sched-around" checked> Schedule around weekends &amp; holidays</label>
-            <div style="font-size:9.5px;color:var(--tx3);margin-top:2px;line-height:1.4">When enabled, items set to <strong>Work</strong> duration mode (in the Properties Panel) will skip weekends and holidays marked with the <strong>Sched</strong> checkbox in the Holidays section during Propagate and Auto-Schedule. Items set to <strong>Cal</strong> mode always use calendar days and are not affected.</div>
+            <div data-rules="new" class="hidden" style="font-size:9.5px;color:var(--tx3);margin-top:2px;line-height:1.4">Lengths, lags and slack count working days: Monday to Friday, without the holidays marked <strong>Sched</strong> below. Switch this off to count every day. Any single item can be set to Auto or Pinned in the Properties Panel.</div>
+            <div data-rules="old" style="font-size:9.5px;color:var(--tx3);margin-top:2px;line-height:1.4">This timeline keeps the date rules it was made with. <button type="button" class="link-btn" id="btn-rules-settings">See what the current ones would change</button></div>
+            <div data-rules="old" style="font-size:9.5px;color:var(--tx3);margin-top:2px;line-height:1.4">When enabled, items set to <strong>Work</strong> duration mode (in the Properties Panel) will skip weekends and holidays marked with the <strong>Sched</strong> checkbox in the Holidays section during Propagate and Auto-Schedule. Items set to <strong>Cal</strong> mode always use calendar days and are not affected.</div>
           </div>
         </div>
 
@@ -781,7 +788,7 @@
       <div id="imp-adv-body" class="hidden">
         <div style="display:flex;align-items:center;gap:8px;margin:10px 0">
           <button class="btn btn-secondary" id="btn-imp-file" style="font-size:11px;padding:5px 10px">Choose File</button>
-          <input type="file" id="imp-file-input" accept=".csv,.tsv,.txt,.xml,.json" style="display:none">
+          <input type="file" id="imp-file-input" accept=".csv,.tsv,.txt,.json" style="display:none">
           <span id="imp-file-name" style="font-size:11px;color:var(--tx3)">No file selected</span>
         </div>
         <div id="imp-source-wrap" class="imp-source-wrap hidden"><span style="font-size:11px;color:var(--tx3);white-space:nowrap">Source:</span><select id="imp-source-sel" class="form-input" style="font-size:11px;padding:3px 6px;max-width:200px"></select><span id="imp-source-badge" class="imp-source-badge"></span></div>
@@ -791,7 +798,7 @@
         <div id="imp-status-area" class="hidden" style="margin-top:10px"></div>
         <div id="imp-opts-wrap" class="imp-opts-wrap hidden">
           <div class="imp-section-title" style="margin-top:0">Import Options</div>
-          <div class="imp-opts-row"><label>Duration mode</label><select id="imp-durmode" style="max-width:90px"><option value="cal">Calendar</option><option value="work">Working</option></select><label style="margin-left:8px">Default duration</label><input type="number" id="imp-defdur" value="14" min="1" max="365"><span style="font-size:10px;color:var(--tx3)">days</span></div>
+          <div class="imp-opts-row"><span id="imp-durmode-row"><label>Duration mode</label><select id="imp-durmode" style="max-width:90px;margin-right:8px"><option value="cal">Calendar</option><option value="work">Working</option></select></span><label>Default duration</label><input type="number" id="imp-defdur" value="14" min="1" max="365"><span style="font-size:10px;color:var(--tx3)">days</span></div>
           <div class="imp-opts-row"><label>Date format</label><select id="imp-datefmt" style="max-width:160px"><option value="auto">Auto-detect</option><option value="us">US (M/D/Y)</option><option value="eu">EU (D/M/Y)</option><option value="iso">ISO (Y-M-D)</option></select></div>
           <div class="imp-opts-row"><label><input type="checkbox" id="imp-snapwork"> Snap start dates to working days</label></div>
         </div>
@@ -873,27 +880,42 @@
   <!-- (dep-modal removed — replaced by Propagate action) -->
   <!-- Scheduling Transition Modal -->
   <div id="sched-transition-modal" class="modal hidden"><div class="modal-overlay"></div>
-    <div class="modal-content modal-lg" style="max-width:560px;position:relative"><div class="modal-header" id="sched-tr-header" style="cursor:move"><h2>Switch to Auto-Scheduled Mode</h2><button class="modal-close" data-close-modal>&times;</button></div>
+    <div class="modal-content modal-lg" style="max-width:560px;position:relative"><div class="modal-header" id="sched-tr-header" style="cursor:move"><h2><span data-rules="old">Switch to Auto-Scheduled Mode</span><span data-rules="new" class="hidden">Set every item to Auto</span></h2><button class="modal-close" data-close-modal>&times;</button></div>
       <div class="modal-body">
         <div style="padding:10px;margin-bottom:12px;background:rgba(46,134,171,.08);border:1px solid rgba(46,134,171,.25);border-radius:6px">
           <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:12px;font-weight:600;color:var(--tx1)">
             <input type="checkbox" id="sched-tr-convert" checked style="margin-top:2px">
-            <div>Convert durations to working days
+            <div data-rules="new" class="hidden">Keep today's dates where the links allow it
+              <div style="font-weight:400;color:var(--tx3);font-size:10.5px;margin-top:3px;line-height:1.4">An item with room before it starts no earlier than it does now. Uncheck to move everything as early as its links allow.</div>
+            </div>
+            <div data-rules="old">Convert durations to working days
               <div style="font-weight:400;color:var(--tx3);font-size:10.5px;margin-top:3px;line-height:1.4">Weekends and holidays will not be worked. Uncheck if you want durations to remain as calendar days (weekends/holidays are worked through).</div>
               <div style="font-weight:400;color:var(--tx3);font-size:10px;margin-top:2px;line-height:1.4">💡 Individual tasks can be switched between Cal/Work mode in the Properties Panel. Holiday scheduling can be configured per-holiday in Project Settings.</div>
             </div>
           </label>
         </div>
-        <p style="color:var(--tx2);font-size:12px;margin-bottom:12px">The scheduling engine will update dates based on your dependencies. Here's what would change:</p>
+        <p style="color:var(--tx2);font-size:12px;margin-bottom:12px">Items on Auto follow their links. Here's what would change:</p>
         <div id="sched-tr-summary" style="font-size:12px;margin-bottom:12px;padding:8px;background:var(--bg2);border-radius:6px"></div>
         <div id="sched-tr-list" style="max-height:220px;overflow-y:auto;border:1px solid var(--brd);border-radius:4px;font-size:11px"></div>
-        <p style="font-size:10px;color:var(--tx3);margin-top:8px">💡 Tip: Pin items you don't want to move before switching modes.</p>
+        <p data-rules="old" style="font-size:10px;color:var(--tx3);margin-top:8px">💡 Tip: Pin items you don't want to move before switching modes.</p>
       </div>
       <div class="modal-footer" style="gap:6px">
         <button class="btn btn-secondary" data-close-modal>Cancel</button>
-        <button class="btn btn-secondary" id="btn-sched-pin-all">📌 Pin All &amp; Stay Manual</button>
-        <button class="btn btn-primary" id="btn-sched-apply">Apply &amp; Switch</button>
+        <button class="btn btn-secondary" id="btn-sched-pin-all" data-rules="old">📌 Pin All &amp; Stay Manual</button>
+        <button class="btn btn-primary" id="btn-sched-apply"><span data-rules="old">Apply &amp; Switch</span><span data-rules="new" class="hidden">Set all to Auto</span></button>
       </div>
+    </div>
+  </div>
+  <!-- Update an older timeline to the current date rules -->
+  <div id="rules-modal" class="modal hidden"><div class="modal-overlay"></div>
+    <div class="modal-content modal-lg" style="max-width:600px"><div class="modal-header"><h2>Update this timeline's date rules</h2><button class="modal-close" data-close-modal>&times;</button></div>
+      <div class="modal-body">
+        <p>This timeline still works out its dates and critical path the way it did when it was made. Nothing changes unless you update it here. With the current rules:</p>
+        <ul id="rules-what"></ul>
+        <label id="rules-hold-row" class="hidden"><input type="checkbox" id="rules-hold"> Keep every date as it is: pin the items that would move</label>
+        <div id="rules-body"></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-secondary" data-close-modal>Keep as it is</button><button class="btn btn-primary" id="btn-rules-apply">Update this timeline</button></div>
     </div>
   </div>
   <!-- Status Impact Modal -->
@@ -972,5 +994,5 @@
   <div class="pres-hint">` step back · F fullscreen · Esc exit</div>
 </div>
 <input type="file" id="file-input" accept=".json,.tlproj" style="display:none">
-<script src="app.js?v=2026-12-30c"></script>
+<script src="app.js?v=2026-12-30d"></script>
 </body></html>
