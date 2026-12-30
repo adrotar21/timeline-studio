@@ -617,6 +617,7 @@ const App={
     this._initTierConfig();
     /* GitHub Pages: full-featured access, hide license UI */
     this._isGitHubPages=location.origin==='https://adrotar21.github.io';
+    if(location.hostname==='date-rules.timeline-studio-c9l.pages.dev')this._LICENSING_ENABLED=false; /* try-out branch only, never merge: every feature is open on this one address */
     if(this._isGitHubPages){
       this._resolvedTier='boardroom';
       const licNav=document.querySelector('#settings-nav a[href="#sect-license"]');if(licNav)licNav.style.display='none';
