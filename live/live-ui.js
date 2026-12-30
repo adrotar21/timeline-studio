@@ -887,7 +887,7 @@ function restore(m,at){
 }
 
 /* A page opened before an update loads these files later. If its own part is older, it has to be reloaded first. */
-const BUILD='2026-12-29e';
+const BUILD='2026-12-30b';
 const fresh=f=>(...a)=>{
   if(typeof LiveLoader==='undefined'||LiveLoader.BUILD===BUILD)return f(...a);
   if(f===open){try{if(!sessionStorage.getItem('tls3_reloaded')){sessionStorage.setItem('tls3_reloaded','1');location.reload();return}}catch(e){}}

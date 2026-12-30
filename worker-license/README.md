@@ -56,8 +56,8 @@ MODE = "live"                             # test
 BASE = "https://license.timelinestudio.io"
 SITE = "https://timelinestudio.io"
 APP_ORIGIN = "https://app.timelinestudio.io"   # the test copy points to a preview copy of the app
-SUPPORT = "timelinestudiosupport@gmail.com"
-MAIL_FROM = "Timeline Studio <licenses@timelinestudio.io>"
+SUPPORT = "support@timelinestudio.io"     # forwards to the owner's inbox (Cloudflare > Email Routing), as does adam@
+MAIL_FROM = "Timeline Studio <support@timelinestudio.io>"
 # MANAGED = "off"    sell without Managed Payments
 # SALES = "off"      stop new checkouts; existing keys keep working
 [observability]

@@ -223,7 +223,7 @@ const _TIER_CONFIG_DEFAULTS={
 };
 
 const App={
-  _version:'0.54.0',
+  _version:'0.54.1',
   _LICENSING_ENABLED:true, /* Kill switch: set false to bypass all tier gating — flip to true when ready to enforce */
   _tierConfig:null,_resolvedTier:'free',
   proj:newProj(),sel:[],slSel:[],_slSelManual:[],undoStack:[],redoStack:[],
@@ -2407,14 +2407,14 @@ const App={
       const bVer=(ua.match(/(?:Edg|Chrome|Firefox|Version)\/(\d+)/)||[])[1]||'?';
       const os=/Mac/.test(ua)?'Mac':/Windows/.test(ua)?'Windows':/Linux/.test(ua)?'Linux':'Unknown';
       const subj='['+type+'] '+cat;
-      const bodyText='To: timelinestudiosupport@gmail.com\nSubject: '+subj+'\n\nType: '+type+'\nCategory: '+cat+'\nSeverity: '+sev+'\nBrowser: '+bName+' '+bVer+' ('+os+')\nApp Version: '+(this._version||'unknown')+'\n\nDescription:\n'+desc+'\n\n---\nPlease attach your .tlproj file and/or screenshots if applicable.';
+      const bodyText='To: support@timelinestudio.io\nSubject: '+subj+'\n\nType: '+type+'\nCategory: '+cat+'\nSeverity: '+sev+'\nBrowser: '+bName+' '+bVer+' ('+os+')\nApp Version: '+(this._version||'unknown')+'\n\nDescription:\n'+desc+'\n\n---\nPlease attach your .tlproj file and/or screenshots if applicable.';
       /* Copy to clipboard as fallback */
       try{await navigator.clipboard.writeText(bodyText)}catch(e){}
       /* Attempt mailto: */
-      window.open('mailto:timelinestudiosupport@gmail.com?subject='+encodeURIComponent(subj)+'&body='+encodeURIComponent(bodyText.split('\n\n').slice(1).join('\n\n')),'_blank');
+      window.open('mailto:support@timelinestudio.io?subject='+encodeURIComponent(subj)+'&body='+encodeURIComponent(bodyText.split('\n\n').slice(1).join('\n\n')),'_blank');
       document.getElementById('bug-desc').value='';
       document.getElementById('bug-modal').classList.add('hidden');
-      this.toast('Email content copied to clipboard — if your email client didn\u2019t open, paste into a new email to timelinestudiosupport@gmail.com','info',6000);
+      this.toast('Email content copied to clipboard — if your email client didn\u2019t open, paste into a new email to support@timelinestudio.io','info',6000);
     });
     on('btn-collapse',()=>this.collapsePanel(false));
     on('btn-lock-collapse',()=>this.collapsePanel(true));
@@ -8008,7 +8008,7 @@ document.addEventListener('DOMContentLoaded',()=>App.init());
 const LiveLoader={
   /* The same in every file of FILES (tests/live/test_live_build.js checks). Change it whenever one of them changes: a page
      that was open during an update then asks for a reload instead of mixing old and new parts. */
-  BUILD:'2026-12-29e',
+  BUILD:'2026-12-30b',
   HOSTS_LIVE:['app.timelinestudio.io'],
   /* Work with an AI. Empty AI_HOSTS and push to take it out of the public app; live editing stays.
      (To stop only the connector, at once: variable PAUSED = 1 on the Worker timeline-studio-ai.) */
