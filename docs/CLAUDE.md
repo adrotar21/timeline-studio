@@ -5,6 +5,9 @@ Timeline Studio is a cross-platform, zero-dependency replacement for Office Time
 
 **Competitive positioning:** Lives as an Office Timeline Pro alternative that punches above its weight. Comparable tools are either locked to PowerPoint (Office Timeline Pro ~$149/yr), library-only with fewer features (Frappe Gantt), commercially licensed and heavy (DHTMLX Gantt), or heavyweight SaaS overkill for simple timeline needs (MS Project, Smartsheet, Monday).
 
+## Support and Billing
+Before handling a refund, cancellation, dispute, customer email or a change to prices or refund terms, read the owner's SOP (private, opens with the Claude Docs tools): https://claude.ai/artifact/XUQ35yDjsKhgXd6KTnnvzz. Keep it up to date in the same task.
+
 ## Project Roadmap
 1. Complete remaining updates and thorough testing
 2. Collect real-world feedback from early users; stabilize and release V1
