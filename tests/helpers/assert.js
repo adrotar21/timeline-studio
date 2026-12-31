@@ -31,4 +31,7 @@ function summary(){
 function getStats(){return{total,passed,failed}}
 function resetStats(){total=0;passed=0;failed=0;errors=[]}
 
+/* A wrong answer must fail the file, also in a file that forgets to say so itself */
+process.on('exit',c=>{if(failed&&!c)process.exitCode=1});
+
 module.exports={assert,assertT,assertF,assertGte,assertLte,assertNeq,assertIncludes,assertNotIncludes,assertThrows,assertApprox,section,summary,getStats,resetStats};
