@@ -8471,7 +8471,8 @@ const LiveLoader={
     const h=m.querySelector('h2');if(h)h.textContent='Send a copy';
     const p=m.querySelector('.modal-body p');
     if(p&&p.lastChild)p.lastChild.textContent=' as it is right now. Their changes stay in their copy and never come back to you. To work on one timeline together, use File > Edit together.';
-    window.addEventListener('hashchange',()=>{if(/^#(live|view|own)=/.test(location.hash)&&location.hash!==App._liveLink)location.reload()});
+    const other=()=>{if(/^#(live|view|own)=/.test(location.hash)&&location.hash!==App._liveLink)location.reload()};
+    window.addEventListener('hashchange',other);other(); /* the link may have come while the app was starting */
     this.warn();
   },
   /* Live timelines this browser has made or opened. The list is only in this browser (tls3_live_rooms);
