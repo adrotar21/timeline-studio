@@ -301,6 +301,7 @@ const Docs={
       if(p){
         App.proj=p;this.n=r.n||0;App._docKey=r.key||App._docKey;
         App._storedHandle=r.handle||null;App._fileName=r.fileName||'';App._fileBase=r.base||'';App._unsaved=!!r.unsaved;
+        if(r!==rec)this._then=()=>this.save();
         if(rec.id!==this.id)this._then=()=>this.save().then(()=>copy?0:this.del(rec.id));
         return;
       }
@@ -1042,10 +1043,10 @@ const App={
   markDirty(){this._unsaved=true;this._rev++;this.$.unsaved_dot.classList.remove('hidden');this._docTitle(true);this._updateFileIndicator()},
   markClean(){this._unsaved=false;this.$.unsaved_dot.classList.add('hidden');this._docTitle(false);this._updateFileIndicator()},
   snap(){this.undoStack.push(U.deep(this.proj));if(this.undoStack.length>40)this.undoStack.shift();this.redoStack=[];this.markDirty()},
-  undo(){if(!this.undoStack.length)return;this.redoStack.push(U.deep(this.proj));this.proj=this.undoStack.pop();this.migrate();this.sched();this.refreshPanel();this.toast('Undone')},
+  undo(){if(!this.undoStack.length)return;this.redoStack.push(U.deep(this.proj));this.proj=this.undoStack.pop();this.migrate();this.sched();this.refreshPanel();this.markDirty();this.autoSave();this.toast('Undone')},
   /* For the Undo in a message: only while that change is still the latest one */
   _undoThis(){const n=this.undoStack.length;return()=>{if(this.undoStack.length===n)this.undo();else this.toast('You changed more since. Use Ctrl+Z to go back step by step','info')}},
-  redo(){if(!this.redoStack.length)return;this.undoStack.push(U.deep(this.proj));this.proj=this.redoStack.pop();this.migrate();this.sched();this.refreshPanel();this.toast('Redone')},
+  redo(){if(!this.redoStack.length)return;this.undoStack.push(U.deep(this.proj));this.proj=this.redoStack.pop();this.migrate();this.sched();this.refreshPanel();this.markDirty();this.autoSave();this.toast('Redone')},
   refreshPanel(){if(this.editItem&&this.sel.length===1){const it=this.gi(this.sel[0]);if(it){this.editItem=it;this.renderPanel(it)}}else if(this.sel.length>1)this.renderBulkPanel()},
   autoSave:U.deb(function(){Docs.save()},400),
   async _loadFromHash(){

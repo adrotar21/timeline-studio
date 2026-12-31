@@ -117,6 +117,12 @@ if(process.env.TLS_APP)console.log('  (needs v0.55.2)');else{
   await p.fresh('C');await p.add('c1');await p.open();
   assert('the timeline is there, without the old file',p.see()+' '+p.A._fileHandle,'C: c1 null');
 }
+section('Two quick reloads around another tab\'s change (found by random testing)');
+if(process.env.TLS_APP)console.log('  (needs v0.55.2)');else{
+  const m=machine(),[p,q]=await two(m),D=p.A._docs;D.put=()=>new Promise(()=>{});await p.add('a2');await p.open(); // only the last-moment backup has a2
+  assert('first reload',p.see(),'A: a1,a2');await q.add('b2');await p.open();assert('second reload, after the other tab wrote over that backup',p.see(),'A: a1,a2');
+  p.A.undoStack=[];await p.add('a3');p.A.undo();await settle();await p.open();assert('an undo is backed up as well',p.see()+' '+p.A._unsaved,'A: a1,a2 true');
+}
 section('First start after an older version');
 if(process.env.TLS_APP)console.log('  (needs v0.55.2)');else{
   const older=async(m,p,proj,file,id='tab_old')=>{ /* what the version before left behind */
