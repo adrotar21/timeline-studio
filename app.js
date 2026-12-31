@@ -290,7 +290,7 @@ const Docs={
     if(!rec&&this.ok&&(!from||mine&&own)){
       const l=(await this.all()).filter(r=>r&&r.id&&r.id!=='old'&&r.proj).sort((a,b)=>b.t-a.t),open=await this.alive();
       if(l[0]&&(!ls||l[0].t>=ls.t||mine&&mine.id===l[0].id)){rec=l[0];copy=!locks||open.has(rec.id)}
-      if(locks)for(const r of l)if(!r.unsaved&&r!==rec&&!open.has(r.id)&&Date.now()-r.t>this.KEEP)this.del(r.id);
+      if(locks)for(const r of l)if(r!==rec&&!open.has(r.id)&&Date.now()-r.t>this.KEEP)this.del(r.id);
     }
     if(rec){
       let p=null,r=rec;

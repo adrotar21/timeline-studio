@@ -28,7 +28,7 @@ When you click **File > Open** and select a `.tlproj` file, your browser reads i
 
 ### 4. Auto-save stays local too
 
-Timeline Studio saves your work automatically to your browser's **Local Storage** — a private storage area on your device that browsers provide to websites. If you close the tab or your browser crashes, your work is waiting for you when you come back.
+Timeline Studio saves your work automatically to your browser's **Local Storage** — a private storage area on your device that browsers provide to websites. If you close the tab or your browser crashes, your work is waiting for you when you come back. Each tab has its own backup, kept in your browser's own database (IndexedDB), so several open timelines don't get in each other's way. The backup of a closed tab is removed after 30 days.
 
 Local Storage is managed entirely by your browser. Your project data in it never gets sent to any server (the only Local Storage value ever sent is the random usage ID described below), other websites can't access it, and you can clear it anytime through your browser settings. When you use **File > Save**, the app writes a `.tlproj` file to whatever location you choose on disk.
 
