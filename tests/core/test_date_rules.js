@@ -112,5 +112,12 @@ section('What an AI is told');
 plan([T('a',3,'2027-03-01'),T('b',3,'2027-03-10',[['a']],{noEarlier:'2027-03-10'}),T('c',3,'2027-03-04',[['a']],{pinned:true})]);const o=A.outline(App.proj,'2027-01-01'),g=id=>o.items.find(i=>i.id===id);
 assert('who follows links and who does not',[o.dependent_items_move_by_themselves,g('b').no_earlier_than,g('b').pinned,g('c').pinned,g('b').days_counted].join('/'),'yes, except the pinned ones/2027-03-10//true/');
 assert('the setting says what new items start as',A.SET.scheduling.get(App.proj),'scheduled');A.SET.scheduling.put(App.proj,'manual');assert('and sets it',App.proj.autoNew+App.proj.schedulingMode,'falsemanual');
-const old=open({version:3,schedulingMode:'scheduled',swimlanes:lane,items:[T('a',3,'2027-03-01')]});assert('older timelines as before',A.outline(old,'2027-01-01').dependent_items_move_by_themselves+A.SET.scheduling.get(old)+A.outline(old,'2027-01-01').items[0].days_counted,'truescheduledwork days only')}
+const old=open({version:3,schedulingMode:'scheduled',swimlanes:lane,items:[T('a',3,'2027-03-01')]});assert('older timelines as before',A.outline(old,'2027-01-01').dependent_items_move_by_themselves+A.SET.scheduling.get(old)+A.outline(old,'2027-01-01').items[0].days_counted,'truescheduledwork days only')
+/* start alone moves a task: the end an AI is shown is the one the app would give */
+let seed=7,bad=[];const R=n=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed%n};
+for(let k=0;k<1500;k++){const neu=k%3>0,skip=k%11>0,work=k%2>0,p=App.proj={...newProj(),items:[],scheduleAroundNonWorking:skip,holidays:[0,1,2].map(()=>{const h=U.addDays('2027-01-01',R(120));return{id:h,name:'H',start:h,end:U.addDays(h,R(4)),schedAround:R(4)>0}})};if(!neu)delete p.schedRules;
+  let a=U.addDays('2027-01-01',R(120));const it={id:'x',type:'task',startDate:a,duration:1+R(30),durMode:neu||work?'work':'cal'};it.startDate=App._addWorkingDays(a,1);it.endDate=App._calcEndDate(it);
+  const to=U.addDays('2027-01-01',R(150)),want=App._calcEndDate({...it,startDate:to}),got=A.endAfter(p,it,to);if(want!==got)bad.push([neu,skip,work,it.startDate,it.endDate,it.duration,to,want,got].join(' '))}
+assert('a task that an AI moves keeps its length the way the app counts it, 1,500 times',bad.slice(0,3).join(' | '),'');
+}
 summary();

@@ -53,6 +53,15 @@ const LOOK={
 const WORK={days_counted:{k:'durMode',l:'Days counted',t:ONE({'all days':'cal','work days only':'work'}),def:'cal',only:'task'},pinned:{k:'pinned',l:'Date pinned',t:BOOL,def:false}};
 const LOOKS=Object.values(LOOK).concat(Object.values(WORK));
 const at=(o,f)=>f.get?f.get(o):o[f.k]===undefined||o[f.k]===null?f.def:o[f.k];
+/* A task that moves keeps its length, counted the way the app counts it (_calcEndDate in app.js): in working days where the
+   timeline skips weekends and holidays, and the task counts only those. With the current date rules every task does. */
+function endAfter(p,it,start){
+  if(p.scheduleAroundNonWorking===false||!(p.schedRules>=2||it.durMode==='work'))return move(it.endDate,span(it.startDate,start));
+  const D=d=>Math.round(Date.parse(d)/864e5),off=(p.holidays||[]).filter(h=>h.schedAround&&h.start).map(h=>[D(h.start),D(h.end||h.start)]),work=n=>((n+3)%7+7)%7<5&&!off.some(h=>n>=h[0]&&n<=h[1]);
+  let n=0,d=D(start);for(let x=D(it.startDate),e=Math.min(D(it.endDate),x+40000);x<=e;x++)if(work(x))n++;
+  for(let i=0,left=Math.max(1,n);i<80000;i++,d++)if(work(d)&&!--left)return move('1970-01-01',d);
+  return move(it.endDate,span(it.startDate,start));
+}
 /* settings of the whole timeline, the same for everyone who has it open. heavy = changes how dates are worked out */
 const sd=(k,l,t,def)=>({l,t,get:p=>{const v=(p.statusDisplay||{})[k];return v===undefined?def:v},put:(p,v)=>{(p.statusDisplay||(p.statusDisplay={}))[k]=v}});
 const rules=p=>p.schedRules>=2;
@@ -231,7 +240,7 @@ function normalize(p,asked){
       if(c.date!==undefined){no('a task has a start and an end. Use those, not date.');return}
       if(!it&&(c.start===undefined||c.end===undefined)){no('a new task needs start and end.');return}
       let s=c.start,en=c.end;
-      if(it&&s!==undefined&&en===undefined)en=move(it.endDate,span(it.startDate,s));   // start alone moves the task
+      if(it&&s!==undefined&&en===undefined)en=endAfter(p,it,s);   // start alone moves the task
       if((s||it&&it.startDate)>(en||it&&it.endDate)){no('the end is before the start.');return}
       if(s!==undefined)put('startDate',s);if(en!==undefined)put('endDate',en);
     }
@@ -290,8 +299,11 @@ const alone=c=>c.a==='del'||!!(c.set.delDeps||c.set.delLink||c.set.hidden||has(c
 function knockOn(p,list){
   if(p.schedulingMode==='scheduled'&&!rules(p))return[];
   const item=list.filter(e=>!e.k),later=new Map();for(const e of item)if(e.a==='edit'){const n=e.set.endDate||e.set.date,o=e.was.endDate||e.was.date;if(n&&o&&n>o)later.set(e.id,n)}
-  const inList=new Set(item.map(e=>e.id)),r=[];
-  for(const i of p.items)if(!inList.has(i.id)&&(i.pinned||!rules(p)))for(const d of i.deps||[]){const q=depId(d),e=later.get(q),s=i.type==='task'?i.startDate:i.date;if(e&&(d.type||'FS')==='FS'&&s<=e){r.push({id:i.id,name:i.name,date:s,after:(p.items.find(x=>x.id===q)||{}).name});break}}
+  const inList=new Set(item.map(e=>e.id)),r=[],at=i=>i.type==='task'?i.startDate:i.date,after=(i,past)=>{for(const d of i.deps||[]){const q=depId(d),e=later.get(q);if(e&&(d.type||'FS')==='FS'&&past(at(i),e))return[q,e]}};
+  /* with the current date rules what isn't pinned moves along and hands the move on: only the pinned ones are left behind */
+  const early=i=>(s,e)=>rules(p)&&i.type!=='task'?s<e:s<=e;
+  const did=new Map();if(rules(p))for(let n=0,more=true;more&&n<=p.items.length&&n<2000;n++){more=false;for(const i of p.items)if(!i.pinned&&!inList.has(i.id)){const x=after(i,early(i));if(!x||did.get(i.id)===x[1])continue;did.set(i.id,x[1]);const to=i.type==='task'?endAfter(p,i,move(x[1],1)):x[1];if(!(later.get(i.id)>=to)){later.set(i.id,to);more=true}}}
+  for(const i of p.items)if(!inList.has(i.id)&&(i.pinned||!rules(p))){const x=after(i,early(i));if(x)r.push({id:i.id,name:i.name,date:at(i),after:(p.items.find(q=>q.id===x[0])||{}).name})}
   return r;
 }
 /* What was understood, for the AI to check its own work */
@@ -401,6 +413,6 @@ const RULES=[
 ];
 const lines=T=>Object.entries(T).map(([k,f])=>k+': '+f.t.d+(f.only?' ('+f.only+'s only)':'')).join('; ');
 const HELP={look:lines(LOOK),settings:lines(SET)+'. Zoom, week or month scale, row height and what is locked are each person\'s own choice and can\'t be set for others: say so if someone asks'};
-root.TLSAI={BUILD:'2026-12-30d',has,outline,part,normalize,knockOn,losses,brief,alone,clean,text,web,isDate,viewLists,dep,at,holId,RULES,TWO,NOW,small,checkNow,put,back,refused,MAX,LOOK,WORK,LOOKS,SET,HELP};
+root.TLSAI={BUILD:'2026-12-31a',has,endAfter,outline,part,normalize,knockOn,losses,brief,alone,clean,text,web,isDate,viewLists,dep,at,holId,RULES,TWO,NOW,small,checkNow,put,back,refused,MAX,LOOK,WORK,LOOKS,SET,HELP};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.TLSAI;
 })(typeof window!=='undefined'?window:globalThis);

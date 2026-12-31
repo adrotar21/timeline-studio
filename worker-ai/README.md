@@ -6,6 +6,13 @@ skips each one in the app. Where people have switched it on for a timeline, an A
 - Address for AI tools: `https://ai.timelinestudio.io/mcp`
 - Worker: `timeline-studio-ai` (`release.js`, which uses the tools in `ai-worker.js`)
 
+## In step with the app
+
+The connector and the app are one product: what an AI is told and may do must match what the app does, in every way. When a
+release of the app changes how dates, items, settings or live timelines work, update this folder in the same release, build it,
+run `tests/ai/e2e` with it, and deploy it right after the app. The parts to look at: `ai/ai-core.js` (shared: it is built into the
+connector), the texts and checks in `ai-worker.js` (`DATES` says how dates work, with the current and with the earlier rules).
+
 ## What it can see and do
 
 - It gets the link from the AI tool, opens that timeline for one request, and forgets it. While it answers, it sees
