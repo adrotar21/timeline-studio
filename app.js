@@ -222,8 +222,106 @@ const _TIER_CONFIG_DEFAULTS={
   freeThemes:['warm','cool','light','midnight'],
 };
 
+/* ── Backups, one per tab (v0.55.2) ─────────────────────────────────────
+   Each tab keeps ONE record: the timeline, the file it belongs to, what that file held when this tab last read or
+   wrote it, and whether there are unsaved changes. They are stored and brought back together, so a reload, a tab the
+   browser unloaded or a restart can never pair one timeline with another one's file.
+   They live in a database of their own ('tls3_docs'). localStorage 'tls3' is still written, for versions before this
+   one and for browsers without a database; there it holds whichever timeline changed last, so it never brings a file. */
+const Docs={
+  id:'',n:0,ok:(()=>{try{return!!window.indexedDB}catch(e){return false}})(),_q:Promise.resolve(),
+  KEEP:30*864e5,
+  newId(){return'tab_'+Date.now()+'_'+Math.random().toString(36).slice(2,8)},
+  _open(){return new Promise((ok,no)=>{const r=indexedDB.open('tls3_docs',1);r.onupgradeneeded=()=>r.result.createObjectStore('docs',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);r.onblocked=()=>no(new Error('blocked'))})},
+  async _tx(mode,fn){const db=await this._open();try{const tx=db.transaction('docs',mode),q=fn(tx.objectStore('docs'));return await new Promise((ok,no)=>{tx.oncomplete=()=>ok(q&&q.result);tx.onerror=tx.onabort=()=>no(tx.error||new Error('not stored'))})}finally{db.close()}},
+  get(id){return this._tx('readonly',s=>s.get(id)).catch(()=>null)},
+  all(){return this._tx('readonly',s=>s.getAll()).then(l=>l||[]).catch(()=>[])},
+  del(id){return this._tx('readwrite',s=>s.delete(id)).catch(()=>{})},
+  put(rec){return this._tx('readwrite',s=>s.put(rec))},
+  /* Which ids belong to tabs that are open right now */
+  async alive(){try{const q=await navigator.locks.query();return new Set((q.held||[]).filter(l=>l.name.startsWith('tls3-tab-')).map(l=>l.name.slice(9)))}catch(e){return new Set()}},
+  _hold(id){return new Promise(ok=>{try{navigator.locks.request('tls3-tab-'+id,{ifAvailable:true},l=>{ok(!!l);if(l)return new Promise(()=>{})}).catch(()=>ok(true))}catch(e){ok(true)}})},
+  /* The id of this tab. "Duplicate tab" and window.open copy it into the new tab, so an id that another open tab
+     holds is not ours: take a new one and start from a copy of that tab's record. Returns the id to start from. */
+  async claim(){
+    let id='';const p=new URLSearchParams(location.search),given=p.get('doc');
+    try{id=sessionStorage.getItem('tls3_tabId')||''}catch(e){}
+    if(given){let own=false;try{own=localStorage.getItem('tls3_open_'+given)==='1';localStorage.removeItem('tls3_open_'+given)}catch(e){}
+      history.replaceState(null,'',location.pathname+location.hash);if(own)id=given}
+    let from=id;if(!id)id=this.newId();
+    /* after a reload the old page may hold on to it for a moment */
+    const until=Date.now()+(((performance.getEntriesByType&&performance.getEntriesByType('navigation')[0])||{}).type==='reload'?2000:400);
+    let mine=await this._hold(id);while(!mine&&Date.now()<until){await new Promise(r=>setTimeout(r,40));mine=await this._hold(id)}
+    if(!mine){id=this.newId();await this._hold(id)}
+    this.id=id;App._tabSessionId=id;try{sessionStorage.setItem('tls3_tabId',id)}catch(e){}
+    return from;
+  },
+  hash(s){let a=0xdeadbeef,b=0x41c6ce57;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677)}a=Math.imul(a^(a>>>16),2246822507)^Math.imul(b^(b>>>13),3266489909);b=Math.imul(b^(b>>>16),2246822507)^Math.imul(a^(a>>>13),3266489909);return s.length+'.'+(4294967296*(2097151&b)+(a>>>0)).toString(36)},
+  /* A tab still open with a version before this one writes only to localStorage. Put its timeline aside before writing
+     over it, so that tab finds it when it reloads into this version. */
+  _keepOld(){
+    try{const t=parseInt(localStorage.getItem('tls3_saveTime'))||0,o=JSON.parse(localStorage.getItem('tls3_owner')||'null'),text=localStorage.getItem('tls3');
+      if(this.ok&&text&&t!==this._seen&&!(o&&o.t===t))this.put({id:'old',t,n:0,proj:text,unsaved:false}).catch(()=>{})}catch(e){}
+  },
+  /* Write this tab's record */
+  save(){
+    if(App._shareMode)return this._q;
+    this._keepOld();
+    const t=Date.now(),text=JSON.stringify(App.proj),n=++this.n;
+    try{localStorage.setItem('tls3',text);localStorage.setItem('tls3_saveTime',String(t));localStorage.setItem('tls3_owner',JSON.stringify({id:this.id,t,n,unsaved:App._unsaved,key:App._docKey,base:App._fileBase}))}catch(e){}
+    this._last=text;
+    if(!this.ok)return this._q;
+    const rec={id:this.id,t,n,key:App._docKey,proj:text,name:App.proj.name||'',handle:App._fileHandle||App._storedHandle||null,fileName:App._fileName||'',base:App._fileBase||'',unsaved:!!App._unsaved};
+    return this._q=this._q.then(()=>n===this.n?this.put(rec):0).catch(()=>{});
+  },
+  /* The page is about to be unloaded, frozen or hidden: write what changed since the last backup */
+  flush(){if(!this.ok||this._last!==JSON.stringify(App.proj))this.save()},
+  /* A copy link becomes this tab's own timeline. What the tab held before stays behind as the record of a closed tab. */
+  fork(){this.id=this.newId();this._hold(this.id);App._docKey=this.newId();App._tabSessionId=this.id;try{sessionStorage.setItem('tls3_tabId',this.id)}catch(e){}},
+  _parse(s){try{const p=JSON.parse(s);return App._isProj(p)?p:null}catch(e){return null}},
+  /* What this tab shows when it opens: its own record, otherwise the timeline that changed last */
+  async start(from){
+    let ls=null,own=null;try{const t=localStorage.getItem('tls3');if(t)ls={text:t,t:parseInt(localStorage.getItem('tls3_saveTime'))||0};own=JSON.parse(localStorage.getItem('tls3_owner')||'null')}catch(e){}
+    const mine=ls&&own&&own.t===ls.t?own:null; // null: a version before this one wrote it
+    let rec=this.ok&&from?await this.get(from):null,locks=!!navigator.locks,copy=!!rec&&from!==this.id;
+    /* this tab ran an older version for a while, which only wrote to localStorage */
+    if(rec&&!copy&&ls&&!mine&&ls.t>rec.t){const p=this._parse(ls.text),q=this._parse(rec.proj);if(p&&q&&p.name===q.name&&App._shareIds(p,q)){rec={...rec,proj:ls.text,unsaved:true};this._seen=ls.t;this._then=()=>this.save()}}
+    if(!rec&&from&&mine){const o=await this.get('old');if(o&&this._parse(o.proj)){ls={text:o.proj,t:o.t};own=null;this.del('old')}}
+    if(!rec&&this.ok&&(!from||mine&&own)){
+      const l=(await this.all()).filter(r=>r&&r.id&&r.id!=='old'&&r.proj).sort((a,b)=>b.t-a.t),open=await this.alive();
+      if(l[0]&&(!ls||l[0].t>=ls.t||mine&&mine.id===l[0].id)){rec=l[0];copy=!locks||open.has(rec.id)}
+      if(locks)for(const r of l)if(!r.unsaved&&r!==rec&&!open.has(r.id)&&Date.now()-r.t>this.KEEP)this.del(r.id);
+    }
+    if(rec){
+      let p=null,r=rec;
+      if(mine&&mine.id===rec.id&&mine.n>rec.n){ // changed in the last moment before the page went away
+        p=this._parse(ls.text);if(p)r={n:mine.n,key:mine.key,unsaved:mine.unsaved,...(mine.key===rec.key?{handle:rec.handle,fileName:rec.fileName,base:mine.base}:{})};
+      }
+      p=p||this._parse(rec.proj);
+      if(p){
+        App.proj=p;this.n=r.n||0;App._docKey=r.key||App._docKey;
+        App._storedHandle=r.handle||null;App._fileName=r.fileName||'';App._fileBase=r.base||'';App._unsaved=!!r.unsaved;
+        if(rec.id!==this.id)this._then=()=>this.save().then(()=>copy?0:this.del(rec.id));
+        return;
+      }
+    }
+    const p=ls&&this._parse(ls.text);if(p){App.proj=p;App._legacy=this._seen=ls.t;this._then=()=>this.save()}
+  },
+};
+/* A question with up to three answers. Resolves with the answer's name, or '' when closed. */
+function askUser(title,text,answers){return new Promise(done=>{
+  const mk=(tag,cls,t)=>{const e=document.createElement(tag);e.className=cls;if(t)e.textContent=t;return e},old=document.getElementById('ask-modal');if(old)old._end('');
+  const m=mk('div','modal'),c=mk('div','modal-content modal-sm'),h=mk('div','modal-header'),b=mk('div','modal-body'),f=mk('div','modal-footer'),o=mk('div','modal-overlay');m.id='ask-modal';
+  const key=e=>{e.stopPropagation();if(e.ctrlKey||e.metaKey||e.key==='Escape')e.preventDefault();if(e.key==='Escape')m._end('')},back=document.activeElement;
+  m._end=v=>{document.removeEventListener('keydown',key,true);m.remove();if(back&&back.focus)back.focus();done(v)};o.onclick=()=>m._end('');document.addEventListener('keydown',key,true);
+  h.append(mk('h2','',title));for(const t of[].concat(text)){const p=mk('p','',t);p.style.margin='0 0 10px';b.append(p)}
+  for(const[k,label,cls]of answers){const x=mk('button','btn '+(cls||'btn-secondary'),label);x.onclick=()=>m._end(k);f.append(x)}
+  c.append(h,b,f);m.append(o,c);document.body.append(m);(f.querySelector('.btn-primary')||f.lastChild).focus();
+})}
+
 const App={
-  _version:'0.55.1',
+  _docs:Docs,
+  _version:'0.55.2',
   _LICENSING_ENABLED:true, /* Kill switch: set false to bypass all tier gating — flip to true when ready to enforce */
   _tierConfig:null,_resolvedTier:'free',
   proj:newProj(),sel:[],slSel:[],_slSelManual:[],undoStack:[],redoStack:[],
@@ -233,8 +331,8 @@ const App={
   _dirty:false,_dataDirty:false,_raf:null,_unsaved:false,_shareMode:false,_fileHintShown:false,_storedHandle:null,
   _sortCol:null,_sortDir:'asc',
   _searchTerm:'',_searchMatches:[],_searchIdx:-1,_lastShiftSel:null,
-  _fileHandle:null,_fileLastModified:0,_mruCache:[],_mruValidated:false,_mruExpanded:false,_exportExpanded:false,_mruLinkFile:null,_ctxDate:null,_ctxSubSwId:'',_ctxSubRow:0,_nudgeTimer:null,_nudgeSpeed:1,
-  _tabSessionId:(typeof sessionStorage!=='undefined'&&sessionStorage.getItem('tls3_tabId'))||(()=>{const id='tab_'+Date.now()+'_'+Math.random().toString(36).slice(2,6);try{sessionStorage.setItem('tls3_tabId',id)}catch(e){}return id})(),
+  _fileHandle:null,_fileName:'',_fileBase:'',_docKey:Docs.newId(),_doc:0,_rev:0,_mruCache:[],_mruValidated:false,_mruExpanded:false,_exportExpanded:false,_mruLinkFile:null,_ctxDate:null,_ctxSubSwId:'',_ctxSubRow:0,_nudgeTimer:null,_nudgeSpeed:1,
+  _tabSessionId:'', /* see Docs.claim */
   _lassoMode:false,_panMode:false,_panning:false,_fpMode:false,_fpPersist:false,_fpStaged:false,_fpSourceId:null,_fpSourceData:null,_collapsedSl:new Set(),_pendingFit:false,
   _presMode:false,_presTool:null,_presPrevTool:null,_presStrokes:[],_presLaserTrail:[],_presColor:'#ff0000',_presSize:3,_presRaf:null,_presCtx:null,_presDrawing:false,_presCurrentStroke:null,_presExitPop:null,_presPenColor:'#ff0000',_presHighlightColor:'#ffff00',_presDragOfs:null,
   _impData:null,_impMappings:[],_impOverloads:[],_impSelSrc:null,_impStatusMap:{},_impLinkColors:['#3b82f6','#22c55e','#f59e0b','#ef4444','#8b5cf6','#ec4899','#14b8a6','#f97316'],_impPreset:null,_impDetected:null,_impDurMode:'cal',_impDefDur:14,_impDateFmt:'auto',_impSnapWork:false,
@@ -300,14 +398,57 @@ const App={
   /* ── IndexedDB File Handle Store (F53) + MRU (F55) ── */
   _MRU_MAX:8,
   _openHandleDB(){return new Promise((resolve,reject)=>{const req=indexedDB.open('tls3_handles',2);req.onupgradeneeded=e=>{const db=req.result;if(!db.objectStoreNames.contains('handles'))db.createObjectStore('handles');if(!db.objectStoreNames.contains('recentFiles'))db.createObjectStore('recentFiles',{keyPath:'id'})};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})},
-  async _storeHandle(handle){try{const db=await this._openHandleDB();const tx=db.transaction('handles','readwrite');tx.objectStore('handles').put(handle,this._tabSessionId);await new Promise((r,j)=>{tx.oncomplete=r;tx.onerror=j});db.close()}catch(e){}},
   async _loadHandle(){try{const db=await this._openHandleDB();const tx=db.transaction('handles','readonly');const req=tx.objectStore('handles').get(this._tabSessionId);const handle=await new Promise((r,j)=>{req.onsuccess=()=>r(req.result);req.onerror=j});db.close();return handle||null}catch(e){return null}},
   async _clearHandle(){try{const db=await this._openHandleDB();const tx=db.transaction('handles','readwrite');tx.objectStore('handles').delete(this._tabSessionId);db.close()}catch(e){}},
-  async _tryReconnect(){const handle=await this._loadHandle();if(!handle)return false;try{const perm=await handle.requestPermission({mode:'readwrite'});if(perm==='granted'){this._fileHandle=handle;try{const rf=await handle.getFile();this._fileLastModified=rf.lastModified;
-    /* Stale-tab reload: pull newer disk version if no unsaved edits */
-    const lsSaveTime=parseInt(localStorage.getItem('tls3_saveTime'))||0;
-    if(rf.lastModified>lsSaveTime&&!this._unsaved){try{const text=await rf.text();const diskProj=JSON.parse(text);this.proj=diskProj;this.migrate();this.applyTheme();this.sched();this.markClean();this.autoSave()}catch(e){}}
-  }catch(e){}this._updateFileIndicator();this.toast('Reconnected to '+handle.name);return true}}catch(e){}return false},
+  /* ── The timeline and its file (v0.55.2) ── */
+  _isProj(p){return!!p&&typeof p==='object'&&Array.isArray(p.items)&&Array.isArray(p.swimlanes)&&p.items.every(i=>i&&typeof i==='object')&&p.swimlanes.every(l=>l&&typeof l==='object')},
+  /* Show another timeline in this tab. Its file comes with it, and undo starts fresh: going back into the timeline
+     before would put that one into this one's file. */
+  _show(p,file={}){
+    if(!this._isProj(p))throw new SyntaxError('not a timeline');
+    const was=this.proj;this.proj=p;try{this.migrate()}catch(e){this.proj=was;throw new SyntaxError('not a timeline')}
+    this.undoStack=[];this.redoStack=[];this.sel=[];if(this._shareMode)this._keepCopy();this._doc++;this._docKey=Docs.newId();
+    this._fileHandle=file.handle||null;this._storedHandle=null;this._fileName=file.name||'';this._fileBase=file.text!=null?Docs.hash(file.text):'';
+    this.applyTheme();this.sched();if(this.proj.items.length)this._pendingFit=true;
+    file.unsaved?this.markDirty():this.markClean();Docs.save();
+  },
+  _keepCopy(){this._shareMode=false;this._dismissShareBanner();Docs.fork()},
+  /* This tab may write to the file it was linked to. If the file changed since this tab last read it: take the new
+     version when there is nothing unsaved here, otherwise keep both apart. Saving then asks. */
+  async _link(h){
+    const doc=this._doc;let text=null,at=0;try{const f=await h.getFile();at=f.lastModified;text=await f.text()}catch(e){}
+    if(doc!==this._doc)return;
+    this._fileHandle=h;this._storedHandle=null;this._fileName=h.name;
+    if(text!==null&&Docs.hash(text)!==this._fileBase){
+      let p=null;try{p=JSON.parse(text)}catch(e){}
+      if(this._legacy!=null)this._linkLegacy(p,text,at);
+      else if(!this._unsaved&&this._fileBase&&this._isProj(p)){const f={handle:h,name:h.name,text};this._show(p,f);this.toast(h.name+' was changed elsewhere. This is the new version.','info',5000)}
+    }
+    this._legacy=null;this._updateFileIndicator();Docs.save();
+  },
+  _shareIds(p,q){const ids=x=>[...x.swimlanes,...x.items].map(i=>i.id),a=new Set(ids(p));return ids(q).some(i=>a.has(i))},
+  /* First start after a version that kept timeline and file apart: only believe the link when the file holds this very timeline */
+  _linkLegacy(p,text,at){
+    if(!this._isProj(p)||!this._shareIds(p,this.proj)){this._fileHandle=null;this._fileName='';return}
+    const flat=q=>{const k=this.proj;try{this.proj=q;this.migrate();return JSON.stringify(q.items.map(i=>({...i,_float:0})))+JSON.stringify(q.swimlanes)+q.name}finally{this.proj=k}};
+    let same=false;try{same=flat(U.deep(p))===flat(U.deep(this.proj))}catch(e){}
+    if(!same)this.markDirty();
+    /* the backup is the later one of the two, so its changes were made to this file. Otherwise saving asks. */
+    if(same||p.name===this.proj.name&&at<=this._legacy)this._fileBase=Docs.hash(text);
+  },
+  /* When the app opens: link the file again. It came out of the same record as the timeline (see Docs) */
+  async _relink(){
+    let h=this._storedHandle;const doc=this._doc;
+    if(!h&&this._mruLinkFile){ /* opened by a tab with a version before 0.55.2, which only passes the file's name */
+      await this._loadMRU();const l=this._mruCache.filter(e=>e.handle&&e.name===this._mruLinkFile);if(l.length===1){h=l[0].handle;this._legacy=0}this._mruLinkFile=null;
+    }else if(!h&&this._legacy!=null){h=await this._loadHandle();this._clearHandle()}
+    if(!h||doc!==this._doc){this._updateFileIndicator();return}
+    this._storedHandle=h;
+    try{if(await h.queryPermission({mode:'readwrite'})==='granted'){await this._link(h);return}}catch(e){}
+    this._updateFileIndicator();
+    if(!this._fileHintShown){this._fileHintShown=true;setTimeout(()=>this.toast(h.name+' \u2014 click filename to reconnect','info',4000),600)}
+  },
+  async _tryReconnect(){const h=this._storedHandle;if(!h)return false;try{if(await h.requestPermission({mode:'readwrite'})==='granted'){await this._link(h);if(this._fileHandle)this.toast('Reconnected to '+h.name);return!!this._fileHandle}}catch(e){}return false},
   /* ── MRU Storage (F55) ── */
   async _loadMRU(){
     try{const db=await this._openHandleDB();const tx=db.transaction('recentFiles','readonly');const store=tx.objectStore('recentFiles');
@@ -450,10 +591,7 @@ const App={
     }
     /* READY (or just became ready): load the file */
     try{const file=await entry.handle.getFile();const text=await file.text();
-      this.snap();this.proj=JSON.parse(text);this.migrate();this.applyTheme();this.sel=[];
-      this._fileHandle=entry.handle;this._fileLastModified=file.lastModified;this._storeHandle(entry.handle);
-      try{localStorage.setItem('tls3_fileName',entry.handle.name)}catch(e){}
-      this.sched();if(this.proj.items.length)this._pendingFit=true;this.markClean();
+      this._show(JSON.parse(text),{handle:entry.handle,name:entry.handle.name,text});
       /* Update MRU entry: bump to top, refresh name in case file was renamed */
       const freshName=entry.handle.name||entry.name;
       this._updateMRU(entry.handle,freshName,this.proj.name);
@@ -480,12 +618,11 @@ const App={
     /* Read file from disk, compress, open */
     try{
       const file=await entry.handle.getFile();const text=await file.text();const proj=JSON.parse(text);
-      const packed=this._packProj(proj);const encoded=_skEnc(packed);
-      const json=JSON.stringify(encoded);const compressed=await this._compress(json);
-      /* One-time ticket: only a tab this browser opened itself may load as your own file (see _loadFromHash) */
-      const ticket=U.id()+U.id();try{localStorage.setItem('tls3_open_'+ticket,'1')}catch(e){}
-      const url=location.origin+location.pathname+'?mruFile='+encodeURIComponent(entry.handle.name)+'&t='+ticket+'#p='+compressed;
-      if(url.length>11500){this.toast('Project too large to open in a new tab','error',4000);return}
+      if(!this._isProj(proj))throw new SyntaxError('not a timeline');
+      /* The new tab gets a record of its own, with this very file. The one-time ticket: only a tab this browser opened itself may take it (see Docs.claim) */
+      const id=Docs.newId();let kept=false;try{await Docs.put({id,t:Date.now(),n:0,proj:text,name:proj.name||'',handle:entry.handle,fileName:entry.handle.name,base:Docs.hash(text),unsaved:false});localStorage.setItem('tls3_open_'+id,'1');kept=true}catch(e){}
+      if(!kept){this.toast('This browser\'s storage is full or blocked, so the file can\'t open in a new tab. Open it here instead.','error',5000);return}
+      const url=location.origin+location.pathname+'?doc='+id;
       if(asWindow){window.open(url,'_blank','width=1200,height=800,menubar=no,toolbar=no')}
       else{window.open(url,'_blank')}
       this.toast('Opened in new '+(asWindow?'window':'tab'),'info')
@@ -627,44 +764,16 @@ const App={
     this._applyMenuGating();
     this._licenseFromLink();
     }
-    if(!await this._loadFromHash()){if(this._shareLoadFailed)this.proj=newProj();else this.loadAuto()}this.migrate();this._loadShortcuts();this._buildShortcutMap();
+    const from=await Docs.claim();
+    if(!await this._loadFromHash()){if(this._shareLoadFailed)this.proj=newProj();else await Docs.start(from)}this.migrate();if(!this._shareMode&&!this._mruLinkFile&&Docs._then)Docs._then();
+    if(this._unsaved)this.markDirty();this._loadShortcuts();this._buildShortcutMap();
     try{this.panelCollapsed=localStorage.getItem('tls3_panelCollapsed')==='1';this.panelLocked=localStorage.getItem('tls3_panelLocked')==='1'}catch(e){}
     if(window.innerWidth<600)this.panelCollapsed=true;/* phones: open, it would cover most of the timeline. Not saved, so wider windows start as before */
     if(this.panelCollapsed){this.$.panel_tab.classList.remove('hidden');this.$.props_panel.classList.add('panel-hidden');this._syncLockTab()}else{this._renderEmptyPanel()}
     this._syncPanelPad();this.applyTheme();this.bind();this.sched();if(this.proj.items.length)this._pendingFit=true;
     if(this._liveLink)LiveLoader.open(this._liveLink);
     else if(this._shareMode){this._showShareBanner();this.markClean();this.toast('Shared timeline loaded','info',3000)}
-    /* F56: Reconnect file handle when opened from MRU in new tab */
-    if(this._hasFS&&this._mruLinkFile){(async()=>{
-      try{
-        await this._loadMRU();
-        const entry=this._mruCache.find(e=>e.name===this._mruLinkFile);
-        if(entry&&entry.handle){
-          const perm=await entry.handle.queryPermission({mode:'readwrite'});
-          if(perm==='granted'){this._fileHandle=entry.handle;this._storeHandle(entry.handle);
-            try{const rf=await entry.handle.getFile();this._fileLastModified=rf.lastModified}catch(e){}
-            try{localStorage.setItem('tls3_fileName',entry.handle.name)}catch(e){}
-            this.markClean();this._updateFileIndicator()
-          }else{this._storedHandle=entry.handle;this._updateFileIndicator();
-            setTimeout(()=>this.toast(entry.name+' \u2014 click filename to reconnect','info',4000),600)}
-        }
-        this._mruLinkFile=null
-      }catch(e){this._mruLinkFile=null}
-    })()}
-    /* F53: File handle reconnect on startup */
-    if(this._hasFS&&!this._shareMode&&this.proj.items.length){(async()=>{
-      const stored=await this._loadHandle();
-      if(stored){
-        this._storedHandle=stored;
-        try{const perm=await stored.queryPermission({mode:'readwrite'});if(perm==='granted'){this._fileHandle=stored;try{const rf=await stored.getFile();this._fileLastModified=rf.lastModified;
-          /* Stale-tab reload: if disk file is newer than localStorage snapshot, pull from disk */
-          const lsSaveTime=parseInt(localStorage.getItem('tls3_saveTime'))||0;
-          if(rf.lastModified>lsSaveTime){try{const text=await rf.text();const diskProj=JSON.parse(text);this.proj=diskProj;this.migrate();this.applyTheme();this.sched();if(this.proj.items.length)this._pendingFit=true;this.markClean();this.autoSave()}catch(e){}}
-        }catch(e){}this._updateFileIndicator();return}}catch(e){}
-        this._updateFileIndicator();
-        if(!this._fileHintShown){this._fileHintShown=true;const fn=stored.name||localStorage.getItem('tls3_fileName')||'';if(fn)setTimeout(()=>this.toast(fn+' \u2014 click filename to reconnect','info',4000),600)}
-      }else if(!this._fileHandle){this._updateFileIndicator()}
-    })()}
+    if(this._hasFS&&!this._shareMode)this._relink();
     /* F55: Warm MRU cache on startup (non-blocking) */
     if(this._hasFS)this._loadMRU().catch(()=>{});
     this.$.tl_body_scroll.addEventListener('scroll',()=>{
@@ -930,7 +1039,7 @@ const App={
     if(vHL)vHL.style.display=noHols?'':'none';
   },
   _docTitle(dirty){const n=this.proj?.name||'Timeline Studio';document.title=(dirty?'● ':'')+n+' — Timeline Studio'},
-  markDirty(){this._unsaved=true;this.$.unsaved_dot.classList.remove('hidden');this._docTitle(true);this._updateFileIndicator()},
+  markDirty(){this._unsaved=true;this._rev++;this.$.unsaved_dot.classList.remove('hidden');this._docTitle(true);this._updateFileIndicator()},
   markClean(){this._unsaved=false;this.$.unsaved_dot.classList.add('hidden');this._docTitle(false);this._updateFileIndicator()},
   snap(){this.undoStack.push(U.deep(this.proj));if(this.undoStack.length>40)this.undoStack.shift();this.redoStack=[];this.markDirty()},
   undo(){if(!this.undoStack.length)return;this.redoStack.push(U.deep(this.proj));this.proj=this.undoStack.pop();this.migrate();this.sched();this.refreshPanel();this.toast('Undone')},
@@ -938,8 +1047,7 @@ const App={
   _undoThis(){const n=this.undoStack.length;return()=>{if(this.undoStack.length===n)this.undo();else this.toast('You changed more since. Use Ctrl+Z to go back step by step','info')}},
   redo(){if(!this.redoStack.length)return;this.undoStack.push(U.deep(this.proj));this.proj=this.redoStack.pop();this.migrate();this.sched();this.refreshPanel();this.toast('Redone')},
   refreshPanel(){if(this.editItem&&this.sel.length===1){const it=this.gi(this.sel[0]);if(it){this.editItem=it;this.renderPanel(it)}}else if(this.sel.length>1)this.renderBulkPanel()},
-  autoSave:U.deb(function(){if(App._shareMode)return;try{localStorage.setItem('tls3',JSON.stringify(App.proj));localStorage.setItem('tls3_saveTime',String(Date.now()))}catch(e){}},400),
-  loadAuto(){try{const s=localStorage.getItem('tls3');if(s)this.proj=JSON.parse(s)}catch(e){}},
+  autoSave:U.deb(function(){Docs.save()},400),
   async _loadFromHash(){
     try{
       const h=location.hash;
@@ -1363,7 +1471,7 @@ const App={
       {label:'Clear License + IDB',tip:'Removes cached license from localStorage and IndexedDB backup. Clears dev tier override. App reverts to free tier.',action:()=>{this._clearLicenseStorage();localStorage.removeItem('tls3_devTier');this._loadLicense();this._updateDevState();this._renderDevStorage();this.toast('License data cleared','info',2000)}},
       {label:'Simulate Expired',tip:'Sets the cached license expiry date to the past and marks status as expired. Tests how the app handles an expired license on next load.',action:()=>{try{const raw=localStorage.getItem('tls3_license');if(!raw){this.toast('No license cached','error');return}const lic=JSON.parse(raw);lic.expiresAt='2020-01-01T00:00:00Z';lic.status='expired';localStorage.setItem('tls3_license',JSON.stringify(lic));this._renderDevStorage();this.toast('License marked expired (reload to test)','info',3000)}catch(e){this.toast('Failed: '+e.message,'error')}}},
       {label:'Simulate Stale',tip:'Backdates the last validation timestamp so the app triggers a background revalidation on next load (threshold: 3 days).',action:()=>{try{const raw=localStorage.getItem('tls3_license');if(!raw){this.toast('No license cached','error');return}const lic=JSON.parse(raw);lic.lastChecked=new Date(Date.now()-5*86400000).toISOString();localStorage.setItem('tls3_license',JSON.stringify(lic));this._renderDevStorage();this.toast('License backdated 5 days (reload to trigger revalidation)','info',3000)}catch(e){this.toast('Failed: '+e.message,'error')}}},
-      {label:'Clear All tls3_*',cls:'danger',tip:'Nuclear reset: removes ALL Timeline Studio data from this browser \u2014 project, UI state, license, shortcuts. Simulates a brand-new user.',action:()=>{if(!confirm('Remove ALL tls3_* keys from localStorage and clear IndexedDB backups? This cannot be undone.'))return;this._DEV_STORAGE_KEYS.forEach(k=>{try{localStorage.removeItem(k.key)}catch(e){}});this._clearLicenseIDB();this._loadLicense();this._initTierConfig();this._updateDevState();this._renderDevStorage();this.toast('All storage cleared','info',2000)}},
+      {label:'Clear All tls3_*',cls:'danger',tip:'Nuclear reset: removes ALL Timeline Studio data from this browser \u2014 project, UI state, license, shortcuts. Simulates a brand-new user.',action:()=>{if(!confirm('Remove ALL tls3_* keys from localStorage and clear IndexedDB backups? This cannot be undone.'))return;this._DEV_STORAGE_KEYS.forEach(k=>{try{localStorage.removeItem(k.key)}catch(e){}});this._clearLicenseIDB();try{indexedDB.deleteDatabase('tls3_docs')}catch(e){}this._loadLicense();this._initTierConfig();this._updateDevState();this._renderDevStorage();this.toast('All storage cleared','info',2000)}},
       {label:'Clear UI State',tip:'Resets panel positions, collapse states, and custom shortcuts to defaults. Project data and license are preserved.',action:()=>{['tls3_fpProps','tls3_panelCollapsed','tls3_panelLocked','tls3_shortcuts'].forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});this._renderDevStorage();this.toast('UI state cleared','info',2000)}},
       {label:'Corrupt tierConfig',tip:'Writes a config with null limits to test the app\'s resilience to corrupted tier configuration (e.g., after Infinity\u2192null JSON bug).',action:()=>{localStorage.setItem('tls3_tierConfig','{"tiers":{"free":{"rank":0,"label":"Free","limits":{"swimlanes":null,"items":null}}}}');this._renderDevStorage();this.toast('tierConfig corrupted (reload to test)','info',3000)}},
     ];
@@ -1494,13 +1602,42 @@ const App={
   },
   _fmtBytes(b){if(b<1024)return b+'B';if(b<1048576)return(b/1024).toFixed(1)+'KB';return(b/1048576).toFixed(1)+'MB'},
 
+  /* One save at a time. Pressing Ctrl+S again meanwhile saves once more afterwards. */
   async saveFile(saveAs=false){
-    const data=JSON.stringify(this.proj,null,2);
-    /* F53: Try stored handle if no active handle (auto-reconnect on Ctrl+S) */
-    if(!saveAs&&!this._fileHandle){const stored=await this._loadHandle();if(stored){try{const perm=await stored.requestPermission({mode:'readwrite'});if(perm==='granted')this._fileHandle=stored;else this._clearHandle()}catch(e){this._clearHandle()}}}
-    if(!saveAs&&this._fileHandle){try{/* Fix D: stale file check before overwrite */if(this._fileLastModified){try{const chk=await this._fileHandle.getFile();if(chk.lastModified!==this._fileLastModified){if(!confirm('This file was modified outside this tab (possibly by another tab or program). Overwrite with your version?'))return}}catch(e){}}const w=await this._fileHandle.createWritable();await w.write(data);await w.close();try{const saved=await this._fileHandle.getFile();this._fileLastModified=saved.lastModified}catch(e){}this.markClean();this.toast('Saved!');this.autoSave();try{localStorage.setItem('tls3_fileName',this._fileHandle.name)}catch(e){}this._updateFileIndicator();this._updateMRU(this._fileHandle,this._fileHandle.name,this.proj.name);return}catch(e){}}
-    if(window.showSaveFilePicker){try{const prevHandle=saveAs?this._fileHandle:null;const h=await window.showSaveFilePicker({suggestedName:(this.proj.name||'timeline')+'.tlproj',types:[{description:'Timeline Project',accept:{'application/json':['.tlproj','.json'],'application/octet-stream':['.tlproj']}}]});const w=await h.createWritable();await w.write(data);await w.close();this._fileHandle=saveAs&&prevHandle?prevHandle:h;this.markClean();this.toast(saveAs?'Saved copy!':'Saved!');this.autoSave();this._storeHandle(this._fileHandle);try{localStorage.setItem('tls3_fileName',this._fileHandle.name)}catch(e){}this._updateFileIndicator();this._updateMRU(this._fileHandle,this._fileHandle.name,this.proj.name);return}catch(e){if(e.name==='AbortError')return}}
-    const fn=(this.proj.name||'timeline')+'.tlproj';const b=new Blob([data],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fn;a.click();URL.revokeObjectURL(a.href);this.markClean();this.toast('Downloaded!');this.autoSave();try{localStorage.setItem('tls3_fileName',fn)}catch(e){}this._updateFileIndicator();this._updateMRU(null,fn,this.proj.name)
+    if(this._saving){if(!saveAs){this._saveMore=true;return this._saving}await this._saving.catch(()=>{})}
+    this._saving=(async()=>{do{this._saveMore=this._savedOk=false;await this._saveNow(saveAs)}while(this._saveMore&&this._savedOk&&this._unsaved)})();
+    try{await this._saving}finally{this._saving=null;this._saveMore=false}
+  },
+  async _write(h,data){const w=await h.createWritable();await w.write(data);await w.close()},
+  /* The file now holds data. Changes made while it was being written are still unsaved. */
+  _saved(doc,rev,data,h,name,msg){
+    if(doc!==this._doc)return;
+    if(this._shareMode)this._keepCopy();this._savedOk=true;this._fileHandle=h;this._storedHandle=null;this._fileName=name;this._fileBase=h?Docs.hash(data):'';
+    if(this._rev===rev)this.markClean();else this._updateFileIndicator();
+    this.toast(msg);Docs.save();this._updateMRU(h,name,this.proj.name)
+  },
+  async _saveNow(saveAs){
+    const doc=this._doc,rev=this._rev,data=JSON.stringify(this.proj,null,2);
+    /* The file this timeline came from, once the browser allows it again */
+    if(!saveAs&&!this._fileHandle&&this._storedHandle){const h=this._storedHandle;try{if(await h.requestPermission({mode:'readwrite'})==='granted'){const u=this._unsaved;this._unsaved=true;await this._link(h);this._unsaved=u}else this._storedHandle=null}catch(e){this._storedHandle=null}}
+    if(!saveAs&&this._fileHandle){const h=this._fileHandle;try{
+      /* Never write over something this tab hasn't seen */
+      let disk=null;try{disk=await(await h.getFile()).text()}catch(e){}
+      if(disk!==null&&disk!==data&&Docs.hash(disk)!==this._fileBase){
+        let p=null;try{p=JSON.parse(disk)}catch(e){}
+        const other=p&&p.name&&p.name!==this.proj.name;
+        const a=await askUser('Replace '+h.name+'?',other?['The file now holds another timeline, "'+p.name+'".','Replacing it would delete that timeline from the file. Yours is "'+(this.proj.name||'Untitled')+'".']:['The file changed since this tab last read it. Another tab, program or computer may have saved it.','Replacing it would delete those changes.'],[['','Cancel'],['over','Replace it'],['new','Save as a new file','btn-primary']]);
+        if(!a||doc!==this._doc)return;
+        if(a==='new'){this._fileHandle=null;try{await this._pick(doc,rev,data,false)}finally{if(!this._fileHandle&&doc===this._doc){this._fileHandle=h;this._updateFileIndicator()}}return}
+      }
+      await this._write(h,data);this._saved(doc,rev,data,h,h.name,'Saved!');return}catch(e){}}
+    await this._pick(doc,rev,data,saveAs)
+  },
+  async _pick(doc,rev,data,saveAs){
+    if(window.showSaveFilePicker){try{const prev=saveAs?this._fileHandle:null,base=this._fileBase;const h=await window.showSaveFilePicker({suggestedName:(this.proj.name||'timeline')+'.tlproj',types:[{description:'Timeline Project',accept:{'application/json':['.tlproj','.json'],'application/octet-stream':['.tlproj']}}]});await this._write(h,data);if(prev){this._saved(doc,rev,data,prev,prev.name,'Saved copy!');this._fileBase=base;Docs.save()}else this._saved(doc,rev,data,h,h.name,saveAs?'Saved copy!':'Saved!');return}catch(e){if(e.name==='AbortError')return}}
+    const fn=(this.proj.name||'timeline')+'.tlproj';const b=new Blob([data],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fn;a.click();URL.revokeObjectURL(a.href);
+    if(this._fileHandle){this.toast('Downloaded a copy. '+this._fileHandle.name+' itself was not updated.','error',6000);return}
+    this._saved(doc,rev,data,null,fn,'Downloaded!')
   },
   /* ── Share-link compression pipeline ── */
   _packProj(src){
@@ -1670,23 +1807,19 @@ const App={
     if(window.showOpenFilePicker){
       try{const[handle]=await window.showOpenFilePicker({types:[{description:'Timeline Project',accept:{'application/json':['.tlproj','.json'],'application/octet-stream':['.tlproj']}}],multiple:false});
         const file=await handle.getFile();const text=await file.text();
-        try{this.snap();this.proj=JSON.parse(text);this.migrate();this.applyTheme();this.sel=[];this._fileHandle=handle;this._fileLastModified=file.lastModified;this._storeHandle(handle);try{localStorage.setItem('tls3_fileName',handle.name)}catch(e){}this.sched();if(this.proj.items.length)this._pendingFit=true;this.markClean();this._updateMRU(handle,handle.name,this.proj.name);this.toast('Loaded!')}catch(err){this.toast('Invalid file','error')}
+        try{this._show(JSON.parse(text),{handle,name:handle.name,text});this._updateMRU(handle,handle.name,this.proj.name);this.toast('Loaded!')}catch(err){this.toast('Invalid file','error')}
         return}catch(e){if(e.name==='AbortError')return}
     }
     this.$.file_input.click()
   },
-  handleOpen(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=ev=>{try{this.snap();this.proj=JSON.parse(ev.target.result);this.migrate();this.applyTheme();this.sel=[];this._fileHandle=null;this._fileLastModified=f.lastModified;try{localStorage.setItem('tls3_fileName',f.name)}catch(e2){}this.sched();if(this.proj.items.length)this._pendingFit=true;this.markClean();this._updateMRU(null,f.name,this.proj.name);this.toast('Loaded!')}catch(err){this.toast('Invalid file','error')}};r.readAsText(f);e.target.value=''},
+  handleOpen(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=ev=>{try{this._show(JSON.parse(ev.target.result),{name:f.name});this._updateMRU(null,f.name,this.proj.name);this.toast('Loaded!')}catch(err){this.toast('Invalid file','error')}};r.readAsText(f);e.target.value=''},
   newProjAct(){this.showModal('new-proj-modal');this.$.np_name.value='New Timeline';document.getElementById('np-template').value='blank'},
   createFromTemplate(){
     const tpl=document.getElementById('np-template').value,name=this.$.np_name.value.trim()||'New Timeline';
-    if(tpl==='duplicate'){this.snap();const dup=U.deep(this.proj);dup.name=name+' (Copy)';this.proj=dup;this._fileHandle=null;this._fileLastModified=0;this._clearHandle();try{localStorage.removeItem('tls3_fileName')}catch(e){}this.sel=[];this.applyTheme();this.sched();if(this.proj.items.length)this._pendingFit=true;this.markDirty();document.getElementById('new-proj-modal').classList.add('hidden');this.toast('Duplicated!');return}
+    if(tpl==='duplicate'){const dup=U.deep(this.proj);dup.name=name+' (Copy)';this._show(dup,{unsaved:true});document.getElementById('new-proj-modal').classList.add('hidden');this.toast('Duplicated!');return}
     if(this._unsaved&&!confirm('Unsaved changes will be lost.'))return;
-    this.snap();
-    if(tpl==='blank')this.proj=newProj();
-    else if(tpl==='product-launch')this.proj=this.tplProductLaunch();
-    else if(tpl==='software-dev')this.proj=this.tplSoftwareDev();
-    else this.proj=newProj();
-    this.proj.name=name;this._fileHandle=null;this._fileLastModified=0;this._clearHandle();try{localStorage.removeItem('tls3_fileName')}catch(e){}this.sel=[];this.applyTheme();this.sched();if(this.proj.items.length)this._pendingFit=true;this.markClean();
+    const p=tpl==='product-launch'?this.tplProductLaunch():tpl==='software-dev'?this.tplSoftwareDev():newProj();
+    p.name=name;this._show(p);
     document.getElementById('new-proj-modal').classList.add('hidden');this.toast('Created!')
   },
   tplProductLaunch(){const p=newProj();p.name='Product Launch';const y=new Date().getFullYear();
@@ -1773,7 +1906,7 @@ const App={
     const el=this.$.file_subtitle;if(!el)return;
     const linked=!!this._fileHandle;
     const dirty=this._unsaved;
-    const storedName=this._shareLoadFailed?'':localStorage.getItem('tls3_fileName')||'';
+    const storedName=this._shareLoadFailed?'':this._storedHandle?this._storedHandle.name:this._fileName||'';
     const dot=this.$.unsaved_dot;
     /* Determine filename text */
     let fname='';
@@ -1786,8 +1919,8 @@ const App={
       el.className='file-subtitle'+(dirty?' fi-dirty':' fi-linked');
     }else if(storedName){
       if(this._hasFS){
-        el.appendChild(document.createTextNode(fname+' \u00b7 click to reconnect'));
-        el.className='file-subtitle';
+        el.appendChild(document.createTextNode(fname+(this._storedHandle?' \u00b7 click to reconnect':'')));
+        el.className='file-subtitle'+(dirty?' fi-dirty':'');
       }else{
         el.appendChild(document.createTextNode(fname));
         el.className='file-subtitle'+(dirty?' fi-dirty':'');
@@ -2592,7 +2725,7 @@ const App={
         catch(e2){this.toast('Copy failed — select and copy manually','error')}
       }
     });
-    on('btn-share-banner-save',()=>{this._shareMode=false;this._dismissShareBanner();this.saveFile(true)});
+    on('btn-share-banner-save',()=>{this.saveFile(true)});
     on('btn-share-banner-dismiss',()=>this._dismissShareBanner());
     // Add dropdown
     on('btn-add-menu',()=>{this.closeAllDD();this.$.add_dropdown.classList.toggle('hidden');this.posDD(this.$.add_dropdown)});
@@ -2837,7 +2970,7 @@ const App={
     // Settings toggles
     document.getElementById('project-name-display').addEventListener('dblclick',()=>{document.getElementById('pn-name').value=this.proj.name;this.showModal('pname-modal');document.getElementById('pn-name').focus()});
     /* F53: Click file subtitle to reconnect to stored handle */
-    if(this.$.file_subtitle){this.$.file_subtitle.onclick=async(e)=>{e.stopPropagation();if(this._fileHandle||!this._hasFS)return;const ok=await this._tryReconnect();if(!ok){this._clearHandle();this.openFile()}}}
+    if(this.$.file_subtitle){this.$.file_subtitle.onclick=async(e)=>{e.stopPropagation();if(this._fileHandle||!this._hasFS)return;const ok=await this._tryReconnect();if(!ok){this.openFile()}}}
     on('btn-pn-save',()=>{this.snap();this.proj.name=document.getElementById('pn-name').value.trim()||'Untitled';document.getElementById('pname-modal').classList.add('hidden');this.sched();this.autoSave()});
     document.getElementById('s-watermark').onchange=function(){document.getElementById('watermark-opts').classList.toggle('hidden',!this.checked)};
     document.getElementById('s-deps').onchange=function(){document.getElementById('deps-opts').classList.toggle('hidden',!this.checked)};
@@ -2898,6 +3031,9 @@ const App={
     document.addEventListener('keyup',e=>{if(this._nudgeSnapped)this._nudgeSpeed=1});
     document.addEventListener('paste',e=>{if(this.view==='data'||this.view==='split'){const t=document.activeElement;if(t&&['INPUT','TEXTAREA','SELECT'].includes(t.tagName))return;const txt=e.clipboardData.getData('text/plain');if(txt.includes('\t')||txt.includes('\n')){e.preventDefault();this.showPaste();setTimeout(()=>{this.$.paste_ta.value=txt;this.previewPaste()},80)}}});
     window.addEventListener('beforeunload',e=>{if(this._unsaved){e.preventDefault();e.returnValue=''}});
+    /* the last changes, before the browser unloads or freezes the tab */
+    window.addEventListener('pagehide',()=>Docs.flush());document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')Docs.flush()});
+    window.addEventListener('storage',e=>{if(e.key==='tls3_saveTime')setTimeout(()=>Docs._keepOld(),150)});
     this.$.tl_body.addEventListener('mousedown',e=>this.onTlMD(e));
     this.$.tl_body_scroll.addEventListener('mousedown',e=>{if(e.button===1)e.preventDefault()},true);
     this.$.tl_body.addEventListener('contextmenu',e=>this.onTlCtx(e));
@@ -8297,7 +8433,7 @@ document.addEventListener('DOMContentLoaded',()=>App.init());
 const LiveLoader={
   /* The same in every file of FILES (tests/live/test_live_build.js checks). Change it whenever one of them changes: a page
      that was open during an update then asks for a reload instead of mixing old and new parts. */
-  BUILD:'2026-12-31a',
+  BUILD:'2026-12-31b',
   HOSTS_LIVE:['app.timelinestudio.io'],
   /* Work with an AI. Empty AI_HOSTS and push to take it out of the public app; live editing stays.
      (To stop only the connector, at once: variable PAUSED = 1 on the Worker timeline-studio-ai.) */

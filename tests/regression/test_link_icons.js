@@ -104,11 +104,18 @@ section('Recent file in a new tab');
 {
   const p=project(ICON_IDS);opened.length=0;
   App._mruCache=[{id:'f',name:'a.tlproj',_state:'ready',handle:{name:'a.tlproj',getFile:async()=>({text:async()=>JSON.stringify(p)})}}];App._fileHandle=null;
+  let rec=null;if(App._docs)App._docs.put=async r=>{rec=r};
   await App._openInNewTab('f',false);
   assert('opens one tab',opened.length,1);
-  const back=await open(opened[0]);
-  assert('opens as your own file',App._mruLinkFile,'a.tlproj');
-  assert('icons kept, so saving it back keeps them too',back.items.map(i=>i.iconType).join(),ICON_IDS.join());
+  if(rec){ /* since v0.55.2 the new tab gets a backup of its own, with the file */
+    assert('the tab opens that backup',new URL(opened[0]).searchParams.get('doc'),rec.id);
+    assert('opens as your own file',rec.fileName+' '+(rec.handle===App._mruCache[0].handle),'a.tlproj true');
+    assert('icons kept, so saving it back keeps them too',JSON.parse(rec.proj).items.map(i=>i.iconType).join(),ICON_IDS.join());
+  }else{
+    const back=await open(opened[0]);
+    assert('opens as your own file',App._mruLinkFile,'a.tlproj');
+    assert('icons kept, so saving it back keeps them too',back.items.map(i=>i.iconType).join(),ICON_IDS.join());
+  }
 }
 
 section('Saved files are left as they are');
