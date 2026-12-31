@@ -39,7 +39,7 @@ const VLINE=v=>{v=v&&typeof v==='object'?v:{};return{enabled:BOOL(v.enabled),sty
 const F_ITEM={
   type:ONE(['task','milestone'],'task'),name:TEXT(500),swimlaneId:ID,subSwimId:ID,subRow:NUM(0,500,0),color:v=>HEX(v)||'#2C5F7C',
   iconType:TOKEN,labelPosition:TOKEN,showDate:BOOL,showDuration:BOOL,showOwner:BOOL,durationFmt:TOKEN,showStartDate:BOOL,showEndDate:BOOL,
-  textColor:HEX,edgeTextColor:HEX,dateFormat:FMT,progress:NUM(0,100,0),pinned:BOOL,hidden:BOOL,duration:NUMN(0,40000),durMode:ONE(['cal','work'],'cal'),
+  textColor:HEX,edgeTextColor:HEX,dateFormat:FMT,progress:NUM(0,100,0),pinned:BOOL,noEarlier:DATE,hidden:BOOL,duration:NUMN(0,40000),durMode:ONE(['cal','work'],'cal'),
   fontSize:NUM(0,200,0),owner:TEXT(300),notes:TEXT(20000),status:ID,statusDate:DATE,startDate:DATE,endDate:DATE,date:DATE,vLine:VLINE,links:LINKS,
 };
 const F_DEP=v=>{v=v&&typeof v==='object'?v:{};return{type:ONE(['FS','SS','FF','SF'],'FS')(v.type),lag:NUM(-5000,5000,0)(v.lag),n:NUM(0,1e6,0)(v.n)}};
@@ -52,7 +52,7 @@ const F_META={
   depLineStyle:TOKEN,theme:TOKEN,bgColor:HEX,headerColor:HEX,fontSize:NUM(4,60,11),monthFormat:TOKEN,quarterFormat:TOKEN,headerFontSize:NUM(7,16,10.5),
   dayLabelFormat:TOKEN,dayColumnWidth:TOKEN,watermark:BOOL,wmDate:DATE,wmPos:TOKEN,wmShowOwner:BOOL,showWeekends:BOOL,weekendOpacity:NUM(0,100,8),weekendAutoHide:BOOL,
   showHolidays:BOOL,holidayOpacity:NUM(0,100,12),holidayColor:v=>HEX(v)||'#e5534b',holidayLabels:BOOL,scheduleAroundNonWorking:BOOL,tttEnabled:BOOL,tttMilestoneId:ID,
-  schedulingMode:ONE(['manual','scheduled'],'manual'),autoSortSwimlanes:BOOL,arrangeSimple:NUM(0,100,50),arrangeSpread:NUM(0,100,50),arrangePadding:NUM(0,100,50),
+  schedulingMode:ONE(['manual','scheduled'],'manual'),schedRules:NUM(1,99,1),autoNew:BOOL,autoSortSwimlanes:BOOL,arrangeSimple:NUM(0,100,50),arrangeSpread:NUM(0,100,50),arrangePadding:NUM(0,100,50),
   arrangeDateWeight:NUM(0,100,20),arrangeLabels:BOOL,
   holidays:v=>Array.isArray(v)?v.slice(0,1000).filter(h=>h&&typeof h==='object'&&DATE(h.start)).map(h=>({...(ID(h.id)?{id:h.id}:{}),name:TEXT(200)(h.name),start:h.start,end:DATE(h.end)||h.start,schedAround:h.schedAround!==false})):[],
   statusDefs:v=>{const a=Array.isArray(v)?v.slice(0,100).filter(s=>s&&typeof s==='object'&&ID(s.id)).map(s=>({id:s.id,name:TEXT(100)(s.name),desc:TEXT(500)(s.desc),color:HEX(s.color),shortName:TEXT(20)(s.shortName),emoji:TEXT(16)(s.emoji).replace(/[<>"'&`]/g,'')})):[];return a.length?a:[{id:'blank',name:'',desc:'',color:'',shortName:'',emoji:''}]},
@@ -194,7 +194,10 @@ class LiveModel{
     if(!p||!this.hasDirty())return ch;
     const D=this.dirty;this.dirty={};const sh=this.shadow;
     for(const k of D.meta||[]){
-      if(!Object.prototype.hasOwnProperty.call(F_META,k))continue;const raw=this.maps.meta.get(k);if(raw===undefined)continue;
+      if(!Object.prototype.hasOwnProperty.call(F_META,k))continue;const raw=this.maps.meta.get(k);
+      /* taken away again: someone undid the update to the current date rules */
+      if(raw===undefined&&(k==='schedRules'||k==='autoNew')&&sh.meta[k]!==undefined){delete sh.meta[k];delete p[k];ch.meta=ch.any=true}
+      if(raw===undefined)continue;
       const v=F_META[k](raw);if(eq(v,sh.meta[k]))continue;sh.meta[k]=v;p[k]=clone(v);ch.meta=ch.any=true;
     }
     const patch=(obj,rec,old,F)=>{for(const k in F){if(k==='laneId')continue;if(k in rec){if(!old||!eq(rec[k],old[k]))obj[k]=clone(rec[k])}else if(old&&k in old)delete obj[k]}};
@@ -275,6 +278,7 @@ class LiveModel{
   /* A complete App.proj from the document (opening a shared timeline) */
   build(base){
     const p=base;p.swimlanes=[];p.items=[];p.views=[];p.people={};
+    delete p.schedRules;delete p.autoNew;   // a timeline without them keeps the earlier date rules (see _net in app.js)
     this.shadow={meta:{},lanes:{},subs:{},items:{},views:{},people:{}};
     this.dirty={};for(const c in this.maps)this.dirty[c]=new Set(this.maps[c].keys());
     this.proj=p;this.pull();
@@ -314,9 +318,9 @@ function mergeDialog(base,mine,theirs){
 /* ── What changed, in words ──────────────────────────────────────────── */
 /* Fields worth naming. Everything else (colors, sizes, rows, label places) counts as "look". */
 const SAY={
-  items:{name:'name',startDate:'start',endDate:'end',date:'date',swimlaneId:'lane',subSwimId:'sub-lane',owner:'owner',status:'status',progress:'progress',notes:'notes',links:'links',type:'type',hidden:'hidden'},
+  items:{name:'name',startDate:'start',endDate:'end',date:'date',swimlaneId:'lane',subSwimId:'sub-lane',owner:'owner',status:'status',progress:'progress',notes:'notes',links:'links',type:'type',hidden:'hidden',pinned:'dates',noEarlier:'no earlier than'},
   lanes:{name:'name',ownerId:'owner',links:'links'},subs:{name:'name',ownerId:'owner',laneId:'lane',links:'links'},
-  meta:{name:'name',owner:'owner',statusDefs:'statuses',holidays:'holidays',schedulingMode:'scheduling'},
+  meta:{name:'name',owner:'owner',statusDefs:'statuses',holidays:'holidays',schedulingMode:'scheduling',schedRules:'date rules',autoNew:'new items start as'},
 };
 const KIND={items:'',lanes:'swimlane',subs:'sub-lane',meta:''};
 const none=v=>v===undefined||v===null||v===''||v===false||(Array.isArray(v)&&!v.length);
@@ -330,7 +334,7 @@ function describe(before,after,chg){
     if(k==='swimlaneId'||k==='laneId')return name('lanes',v);if(k==='subSwimId')return name('subs',v);if(k==='ownerId')return who(S,v);
     if(k==='status'){const d=((S.meta.statusDefs||[]).find(s=>s.id===v))||((after.meta.statusDefs||[]).find(s=>s.id===v));return d?d.name:''}
     if(k==='progress')return v?v+'%':'0%';if(k==='notes'||k==='links'||k==='statusDefs'||k==='holidays')return null;
-    if(k==='hidden')return v?'hidden':'shown';if(k==='schedulingMode')return v==='scheduled'?'automatic':'manual';
+    if(k==='hidden')return v?'hidden':'shown';if(k==='pinned')return v?'pinned':(S.meta.schedRules>=2?'auto':'not pinned');if(k==='autoNew')return v?'auto':'pinned';if(k==='schedRules')return v>=2?'current':'earlier';if(k==='schedulingMode')return v==='scheduled'?'automatic':'manual';
     return v==null?'':String(v);
   };
   for(const c of['items','lanes','subs']){
@@ -669,6 +673,6 @@ class LiveLink{
   destroy(){this.closed=true;this.gen++;clearInterval(this._ping);clearTimeout(this._rt);clearTimeout(this._td);removeEventListener('online',this._online);try{this.ws&&this.ws.close()}catch(e){}this.ws=null}
 }
 
-root.TLSLiveCore={BUILD:'2026-12-30c',LiveModel,LiveFeed,describe,cleanEntry,LiveCrypto,LiveLink,Store,orderKeys,mergeDialog,proofOfWork,sha256words,PERSONAL,LIVE_FORMAT,Y,clean:{ID,HEX,TEXT,URLX}};
+root.TLSLiveCore={BUILD:'2026-12-30d',LiveModel,LiveFeed,describe,cleanEntry,LiveCrypto,LiveLink,Store,orderKeys,mergeDialog,proofOfWork,sha256words,PERSONAL,LIVE_FORMAT,Y,clean:{ID,HEX,TEXT,URLX}};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.TLSLiveCore;
 })(typeof window!=='undefined'?window:globalThis);

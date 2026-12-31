@@ -186,7 +186,7 @@ function putBack(){
   for(const l of p.swimlanes){if(open[l.id])l.collapsed=open[l.id];for(const s of l.subSwimlanes||[])if(open[s.id])s.collapsed=open[s.id]}
   App.proj=p;App.migrate();App.sel=App.sel.filter(id=>App.gi(id));App.applyTheme();settle();App.refreshPanel();deny();
 }
-const EDITS=['addItem','deleteSel','dupSel','clearSelDeps','showCtx','ctxAct','dtCtxAct','showBulkLinks','doBulkLinks','linkDepFromSel','showSwM','delSwM','reorderSw','addSubSw','propagateFrom','toggleSchedulingMode','showScheduleTransition','applyScheduleTransition','pinAllAndStayManual','stageFP','activateFP','fpApply','autoArrange','autoFitHeights','showSettings','showSettingsShortcuts','showPaste','doPaste','toggleAdvImport','doAdvancedImport','overwriteView','updateView','deleteView','renameView','clearAllViews','captureCurrentView','showSaveViewPrompt','_showSlFmtPopover','_showHdrFmtPopover','_applySlFs','_applyHdrFs','showApplyModal','doApply','startDrag','startTR','nudge','_buildDtCtxMenu','_execDtCtxAction','createFromTemplate'];
+const EDITS=['addItem','deleteSel','dupSel','clearSelDeps','showCtx','ctxAct','dtCtxAct','showBulkLinks','doBulkLinks','linkDepFromSel','showSwM','delSwM','reorderSw','addSubSw','propagateFrom','toggleSchedulingMode','showScheduleTransition','applyScheduleTransition','pinAllAndStayManual','showRulesUpdate','applyRulesUpdate','_setAutoNew','_respectLinks','stageFP','activateFP','fpApply','autoArrange','autoFitHeights','showSettings','showSettingsShortcuts','showPaste','doPaste','toggleAdvImport','doAdvancedImport','overwriteView','updateView','deleteView','renameView','clearAllViews','captureCurrentView','showSaveViewPrompt','_showSlFmtPopover','_showHdrFmtPopover','_applySlFs','_applyHdrFs','showApplyModal','doApply','startDrag','startTR','nudge','_buildDtCtxMenu','_execDtCtxAction','createFromTemplate'];
 const lockBoxes=box=>{if(ro()&&box)for(const e of box.querySelectorAll('input,select,textarea,button'))e.disabled=true};
 
 /* ── Keeping App.proj and the shared document in step ────────────────── */
@@ -887,7 +887,7 @@ function restore(m,at){
 }
 
 /* A page opened before an update loads these files later. If its own part is older, it has to be reloaded first. */
-const BUILD='2026-12-30c';
+const BUILD='2026-12-30d';
 const fresh=f=>(...a)=>{
   if(typeof LiveLoader==='undefined'||LiveLoader.BUILD===BUILD)return f(...a);
   if(f===open){try{if(!sessionStorage.getItem('tls3_reloaded')){sessionStorage.setItem('tls3_reloaded','1');location.reload();return}}catch(e){}}

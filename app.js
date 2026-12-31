@@ -141,7 +141,7 @@ const SK={
   holidays:'H',showHolidays:'sH',holidayOpacity:'hO',holidayColor:'hC',
   holidayLabels:'hL',scheduleAroundNonWorking:'sN',defaultFolder:'dF',
   tttEnabled:'tE',tttMilestoneId:'tM',showFloat:'sF',schedulingMode:'sM',
-  labelWidth:'lw',autoSortSwimlanes:'aS',arrangeSimple:'rS',arrangeSpread:'rP',
+  labelWidth:'lw',schedRules:'sR',autoNew:'aN',autoSortSwimlanes:'aS',arrangeSimple:'rS',arrangeSpread:'rP',
   arrangePadding:'rD',arrangeDateWeight:'rW',arrangeLabels:'rL',
   statusDefs:'sD',statusDisplay:'sY',swimlanes:'S',items:'I',
   /* item-level */
@@ -149,7 +149,7 @@ const SK={
   startDate:'sa',endDate:'eb',date:'d',duration:'du',durMode:'dm',durationFmt:'dU',
   showDate:'xd',showStartDate:'xs',showEndDate:'xe',showDuration:'xD',showOwner:'xo',
   labelPosition:'lp',progress:'p',status:'su',statusDate:'sU',notes:'nt',
-  pinned:'pk',hidden:'hi',deps:'D',vLine:'vL',subRow:'sr',
+  pinned:'pk',noEarlier:'nE',hidden:'hi',deps:'D',vLine:'vL',subRow:'sr',
   swimlaneId:'si',subSwimId:'ui',
   /* swimlane / sub-swimlane */
   height:'h',subSwimlanes:'sS',collapsed:'co',
@@ -185,7 +185,7 @@ function _skDec(o){
   return o;
 }
 
-function newProj(){const n=new Date();return{version:3,name:'New Timeline',owner:'',dateFormat:'MMM D, YYYY',timescale:'months',headerLayers:2,timelineStart:U.iso(new Date(n.getFullYear(),0,1)),timelineEnd:U.iso(new Date(n.getFullYear(),11,31)),autoRange:true,showToday:true,showDeps:true,depFilter:'all',depLineStyle:'curved',locked:false,lockH:false,lockV:false,hideMode:false,theme:'warm',bgColor:'#FAF7F2',headerColor:'#292524',zoom:100,fontSize:11,monthFormat:'short',quarterFormat:'withYear',headerFontSize:10.5,dayLabelFormat:'letter',dayColumnWidth:'normal',rowDensity:'normal',watermark:false,wmDate:'',wmPos:'bottom-center',wmShowOwner:false,showWeekends:false,weekendOpacity:8,weekendAutoHide:true,holidays:[],showHolidays:false,holidayOpacity:12,holidayColor:'#e5534b',holidayLabels:true,scheduleAroundNonWorking:true,defaultFolder:'',tttEnabled:false,tttMilestoneId:'',showFloat:false,schedulingMode:'manual',labelWidth:160,autoSortSwimlanes:false,arrangeSimple:50,arrangeSpread:50,arrangePadding:50,arrangeDateWeight:20,arrangeLabels:false,statusDefs:[{id:'blank',name:'',desc:'',color:'',shortName:'',emoji:''},{id:'tbd',name:'TBD',desc:'Not yet determined',color:'#6b7280',shortName:'?',emoji:'❓'},{id:'on-track',name:'On Track',desc:'Progressing as planned',color:'#22c55e',shortName:'G',emoji:'🟢'},{id:'at-risk',name:'At Risk',desc:'May miss target',color:'#eab308',shortName:'Y',emoji:'🟡'},{id:'off-track',name:'Off Track',desc:'Behind schedule',color:'#ef4444',shortName:'R',emoji:'🔴'},{id:'complete',name:'Complete',desc:'Finished',color:'#3b82f6',shortName:'B',emoji:'🔵'},{id:'not-started',name:'Not Started',desc:'Has not begun',color:'#9ca3af',shortName:'N',emoji:'⚪'}],statusDisplay:{show:true,mode:'emoji',badgePos:'inline',colorOverride:false,blankColor:''},swimlanes:[{id:U.id(),name:'Swimlane 1',color:'#2C5F7C',height:120,subSwimlanes:[],collapsed:'expanded'}],items:[],views:[]}}
+function newProj(){const n=new Date();return{version:3,schedRules:2,autoNew:false,name:'New Timeline',owner:'',dateFormat:'MMM D, YYYY',timescale:'months',headerLayers:2,timelineStart:U.iso(new Date(n.getFullYear(),0,1)),timelineEnd:U.iso(new Date(n.getFullYear(),11,31)),autoRange:true,showToday:true,showDeps:true,depFilter:'all',depLineStyle:'curved',locked:false,lockH:false,lockV:false,hideMode:false,theme:'warm',bgColor:'#FAF7F2',headerColor:'#292524',zoom:100,fontSize:11,monthFormat:'short',quarterFormat:'withYear',headerFontSize:10.5,dayLabelFormat:'letter',dayColumnWidth:'normal',rowDensity:'normal',watermark:false,wmDate:'',wmPos:'bottom-center',wmShowOwner:false,showWeekends:false,weekendOpacity:8,weekendAutoHide:true,holidays:[],showHolidays:false,holidayOpacity:12,holidayColor:'#e5534b',holidayLabels:true,scheduleAroundNonWorking:true,defaultFolder:'',tttEnabled:false,tttMilestoneId:'',showFloat:false,schedulingMode:'manual',labelWidth:160,autoSortSwimlanes:false,arrangeSimple:50,arrangeSpread:50,arrangePadding:50,arrangeDateWeight:20,arrangeLabels:false,statusDefs:[{id:'blank',name:'',desc:'',color:'',shortName:'',emoji:''},{id:'tbd',name:'TBD',desc:'Not yet determined',color:'#6b7280',shortName:'?',emoji:'❓'},{id:'on-track',name:'On Track',desc:'Progressing as planned',color:'#22c55e',shortName:'G',emoji:'🟢'},{id:'at-risk',name:'At Risk',desc:'May miss target',color:'#eab308',shortName:'Y',emoji:'🟡'},{id:'off-track',name:'Off Track',desc:'Behind schedule',color:'#ef4444',shortName:'R',emoji:'🔴'},{id:'complete',name:'Complete',desc:'Finished',color:'#3b82f6',shortName:'B',emoji:'🔵'},{id:'not-started',name:'Not Started',desc:'Has not begun',color:'#9ca3af',shortName:'N',emoji:'⚪'}],statusDisplay:{show:true,mode:'emoji',badgePos:'inline',colorOverride:false,blankColor:''},swimlanes:[{id:U.id(),name:'Swimlane 1',color:'#2C5F7C',height:120,subSwimlanes:[],collapsed:'expanded'}],items:[],views:[]}}
 
 /* ── Row Density Presets (F52) ──────────────────────────────────────
    Vertical geometry per density level. Extensible: to add a level (e.g.
@@ -223,7 +223,7 @@ const _TIER_CONFIG_DEFAULTS={
 };
 
 const App={
-  _version:'0.54.2',
+  _version:'0.55.0',
   _LICENSING_ENABLED:true, /* Kill switch: set false to bypass all tier gating — flip to true when ready to enforce */
   _tierConfig:null,_resolvedTier:'free',
   proj:newProj(),sel:[],slSel:[],_slSelManual:[],undoStack:[],redoStack:[],
@@ -530,7 +530,7 @@ const App={
     cycleDeps(){const p=this.proj;if(!p.showDeps){p.showDeps=true;p.depFilter='all';this.toast('Dependencies: All')}else if((p.depFilter||'all')==='all'){p.depFilter='swimlane';this.toast('Dependencies: Within swimlane')}else{p.showDeps=false;this.toast('Dependencies: Off')}this.sched();this.autoSave();const vdf=document.getElementById('view-dep-filter');if(vdf)vdf.value=p.showDeps?(p.depFilter||'all'):'off'},
     autoFitHeights(){this.autoFitHeights()},
     toggleDensity(){this.snap();const keys=Object.keys(DENSITY_PRESETS);const cur=DENSITY_PRESETS[this.proj.rowDensity]?this.proj.rowDensity:'normal';const next=keys[(keys.indexOf(cur)+1)%keys.length];this.proj.rowDensity=next;this.sched();this.autoSave();this.toast('Row density: '+next.charAt(0).toUpperCase()+next.slice(1))},
-    propagate(){if(this.sel.length&&this.proj.schedulingMode!=='scheduled')this.propagateFrom(this.sel)},
+    propagate(){if(this.sel.length&&(this._new()||this.proj.schedulingMode!=='scheduled'))this.propagateFrom(this.sel)},
     toggleLock(){this.proj.locked=!this.proj.locked;this.proj.lockH=this.proj.locked;this.proj.lockV=this.proj.locked;this.sched();this.autoSave();this.toast(this.proj.locked?'Locked':'Unlocked')},
     toggleHide(){this.proj.hideMode=!this.proj.hideMode;this.sched();this.toast(this.proj.hideMode?'Hiding hidden':'Showing all')},
     toggleCritPath(){this.toggleCritPath()},
@@ -757,6 +757,9 @@ const App={
     p.holidays.forEach(h=>{if(h.schedAround==null)h.schedAround=true});
     if(p.tttEnabled==null)p.tttEnabled=false;if(p.tttMilestoneId==null)p.tttMilestoneId='';
     if(p.showFloat==null)p.showFloat=false;if(p.schedulingMode==null)p.schedulingMode='manual';
+    /* schedRules 2 = the date rules since v0.55.0 (see _net). A project without it keeps the earlier rules until its owner updates it, so never add it here. */
+    if(!(p.schedRules>=2)){delete p.schedRules;delete p.autoNew}
+    else{if(p.schedulingMode==='scheduled'){p.schedulingMode='manual';p.autoNew=true} /* set by an older version */ p.autoNew=!!p.autoNew;p.items.forEach(it=>{if(it.noEarlier&&!/^\d{4}-\d{2}-\d{2}$/.test(it.noEarlier))delete it.noEarlier})}
     if(p.labelWidth==null)p.labelWidth=160;if(p.autoSortSwimlanes==null)p.autoSortSwimlanes=false;if(p.arrangeSpread==null)p.arrangeSpread=50;if(p.arrangePadding==null)p.arrangePadding=50;if(p.arrangeDateWeight==null)p.arrangeDateWeight=20;if(p.arrangeLabels==null)p.arrangeLabels=false;if(p.arrangeSimple==null)p.arrangeSimple=50;
     if(!Array.isArray(p.statusDefs))p.statusDefs=[{id:'blank',name:'',desc:'',color:'',shortName:'',emoji:''},{id:'tbd',name:'TBD',desc:'Not yet determined',color:'#6b7280',shortName:'?',emoji:'❓'},{id:'on-track',name:'On Track',desc:'Progressing as planned',color:'#22c55e',shortName:'G',emoji:'🟢'},{id:'at-risk',name:'At Risk',desc:'May miss target',color:'#eab308',shortName:'Y',emoji:'🟡'},{id:'off-track',name:'Off Track',desc:'Behind schedule',color:'#ef4444',shortName:'R',emoji:'🔴'},{id:'complete',name:'Complete',desc:'Finished',color:'#3b82f6',shortName:'B',emoji:'🔵'},{id:'not-started',name:'Not Started',desc:'Has not begun',color:'#9ca3af',shortName:'N',emoji:'⚪'}];
     if(!p.statusDisplay)p.statusDisplay={show:true,mode:'emoji',badgePos:'inline',colorOverride:false,blankColor:''};
@@ -931,6 +934,8 @@ const App={
   markClean(){this._unsaved=false;this.$.unsaved_dot.classList.add('hidden');this._docTitle(false);this._updateFileIndicator()},
   snap(){this.undoStack.push(U.deep(this.proj));if(this.undoStack.length>40)this.undoStack.shift();this.redoStack=[];this.markDirty()},
   undo(){if(!this.undoStack.length)return;this.redoStack.push(U.deep(this.proj));this.proj=this.undoStack.pop();this.migrate();this.sched();this.refreshPanel();this.toast('Undone')},
+  /* For the Undo in a message: only while that change is still the latest one */
+  _undoThis(){const n=this.undoStack.length;return()=>{if(this.undoStack.length===n)this.undo();else this.toast('You changed more since. Use Ctrl+Z to go back step by step','info')}},
   redo(){if(!this.redoStack.length)return;this.undoStack.push(U.deep(this.proj));this.proj=this.redoStack.pop();this.migrate();this.sched();this.refreshPanel();this.toast('Redone')},
   refreshPanel(){if(this.editItem&&this.sel.length===1){const it=this.gi(this.sel[0]);if(it){this.editItem=it;this.renderPanel(it)}}else if(this.sel.length>1)this.renderBulkPanel()},
   autoSave:U.deb(function(){if(App._shareMode)return;try{localStorage.setItem('tls3',JSON.stringify(App.proj));localStorage.setItem('tls3_saveTime',String(Date.now()))}catch(e){}},400),
@@ -1508,7 +1513,7 @@ const App={
       'locked','lockH','lockV','hideMode','theme','bgColor','headerColor','zoom','fontSize','monthFormat','quarterFormat','headerFontSize','dayLabelFormat','dayColumnWidth','rowDensity',
       'watermark','wmDate','wmPos','wmShowOwner','showWeekends','weekendOpacity','weekendAutoHide',
       'showHolidays','holidayOpacity','holidayColor','holidayLabels','scheduleAroundNonWorking',
-      'defaultFolder','tttEnabled','tttMilestoneId','showFloat','schedulingMode','labelWidth',
+      'defaultFolder','tttEnabled','tttMilestoneId','showFloat','schedulingMode','autoNew','labelWidth',
       'autoSortSwimlanes','arrangeSimple','arrangeSpread','arrangePadding','arrangeDateWeight','arrangeLabels'];
     for(const k of projStrip)if(JSON.stringify(p[k])===JSON.stringify(def[k]))delete p[k];
     /* holidays — strip if empty */
@@ -1697,7 +1702,7 @@ const App={
       {name:'Beta Testing',type:'task',swimlaneId:sl2.id,startDate:`${y}-06-02`,endDate:`${y}-07-15`,color:'#E07A5F',subRow:0},
       {name:'Marketing Prep',type:'task',swimlaneId:sl3.id,startDate:`${y}-06-15`,endDate:`${y}-08-01`,color:'#A23B72',subRow:0},
       {name:'Launch Day',type:'milestone',swimlaneId:sl3.id,date:`${y}-08-15`,iconType:'star',color:'#C0392B',subRow:0}
-    ];items.forEach(i=>{const it={...{id:U.id(),subSwimId:'',labelPosition:'right',showDate:true,showDuration:false,showOwner:false,durationFmt:'days',showStartDate:false,showEndDate:false,textColor:'',edgeTextColor:'',dateFormat:'',deps:[],progress:0,pinned:false,hidden:false,duration:null,fontSize:0,owner:'',notes:''},...i};if(it.type==='task')it.duration=U.days(it.startDate,it.endDate)+1;p.items.push(it)});
+    ];items.forEach(i=>{const it={...{id:U.id(),subSwimId:'',labelPosition:'right',showDate:true,showDuration:false,showOwner:false,durationFmt:'days',showStartDate:false,showEndDate:false,textColor:'',edgeTextColor:'',dateFormat:'',deps:[],progress:0,pinned:false,hidden:false,duration:null,fontSize:0,owner:'',notes:''},...i};if(it.type==='task')it.duration=U.days(it.startDate,it.endDate)+1;it.pinned=true;p.items.push(it)});
     p.autoRange=true;return p},
   tplSoftwareDev(){const p=newProj();p.name='Software Development';const y=new Date().getFullYear();
     const sl1={id:U.id(),name:'Requirements',color:'#264653',height:100,subSwimlanes:[],collapsed:'expanded'},sl2={id:U.id(),name:'Engineering',color:'#2E86AB',height:140,subSwimlanes:[],collapsed:'expanded'},sl3={id:U.id(),name:'QA & Release',color:'#E76F51',height:120,subSwimlanes:[],collapsed:'expanded'};
@@ -1712,7 +1717,7 @@ const App={
       {name:'QA Testing',type:'task',swimlaneId:sl3.id,startDate:`${y}-04-28`,endDate:`${y}-05-23`,color:'#E76F51',subRow:0},
       {name:'UAT',type:'task',swimlaneId:sl3.id,startDate:`${y}-05-26`,endDate:`${y}-06-06`,color:'#E07A5F',subRow:0},
       {name:'Release v1.0',type:'milestone',swimlaneId:sl3.id,date:`${y}-06-10`,iconType:'star',color:'#C0392B',subRow:1}
-    ];items.forEach(i=>{const it={...{id:U.id(),subSwimId:'',labelPosition:'right',showDate:true,showDuration:false,showOwner:false,durationFmt:'days',showStartDate:false,showEndDate:false,textColor:'',edgeTextColor:'',dateFormat:'',deps:[],progress:0,pinned:false,hidden:false,duration:null,fontSize:0,owner:'',notes:''},...i};if(it.type==='task')it.duration=U.days(it.startDate,it.endDate)+1;p.items.push(it)});
+    ];items.forEach(i=>{const it={...{id:U.id(),subSwimId:'',labelPosition:'right',showDate:true,showDuration:false,showOwner:false,durationFmt:'days',showStartDate:false,showEndDate:false,textColor:'',edgeTextColor:'',dateFormat:'',deps:[],progress:0,pinned:false,hidden:false,duration:null,fontSize:0,owner:'',notes:''},...i};if(it.type==='task')it.duration=U.days(it.startDate,it.endDate)+1;it.pinned=true;p.items.push(it)});
     p.autoRange=true;return p},
 
   _ttT:null,
@@ -1725,20 +1730,22 @@ const App={
     if(lb)lb.innerHTML=this.proj.locked?'<span>🔒</span> <span id="lock-label">Locked</span>':'<span>🔓</span> <span id="lock-label">Unlocked</span>';
     const hl=document.getElementById('hide-label');if(hl)hl.textContent=this.proj.hideMode?'Hidden':'Visible';
     const tsl=document.getElementById('toggle-sched-label');
-    if(tsl)tsl.textContent=this.proj.schedulingMode==='scheduled'?'Switch to Manual':'Switch to Auto-Scheduled';
+    if(tsl)tsl.textContent=this._new()?'New items start as: '+(this.proj.autoNew?'Auto':'Pinned'):this.proj.schedulingMode==='scheduled'?'Switch to Manual':'Switch to Auto-Scheduled';
+    document.getElementById('btn-all-auto')?.classList.toggle('hidden',!this._new()||!this.proj.items.some(i=>i.pinned));document.getElementById('btn-rules')?.classList.toggle('hidden',this._new()||!this.proj.items.length);
+    const bpl=document.getElementById('propagate-label');if(bpl)bpl.textContent=this._new()?'Move Pinned to Fit Links':'Propagate Selection';
     /* Mode indicator pills */
     const pg=this.$.pill_group,pl=this.$.pill_lock,ph=this.$.pill_hide,pa=this.$.pill_auto,pf=this.$.pill_fp,ps=this.$.pill_sel,pcp=this.$.pill_cp;
     if(pg){
-      const locked=!!this.proj.locked,hiding=!!this.proj.hideMode,auto=this.proj.schedulingMode==='scheduled',fp=!!this._fpMode,selCt=this.sel.length,cp=!!this._critPath;
+      const locked=!!this.proj.locked,hiding=!!this.proj.hideMode,auto=this._new()?this.proj.autoNew:this.proj.schedulingMode==='scheduled',rules=this._rulesHint(),fp=!!this._fpMode,selCt=this.sel.length,cp=!!this._critPath;
       if(pl)pl.classList.toggle('hidden',!locked);
       if(ph)ph.classList.toggle('hidden',!hiding);
-      if(pa)pa.classList.toggle('hidden',!auto);
+      if(pa){pa.classList.toggle('hidden',!auto);const t=pa.querySelector('.pill-text');if(t)t.textContent=this._new()?'New items: Auto':'Auto-scheduled'}
       if(pf)pf.classList.toggle('hidden',!fp);
       if(pcp)pcp.classList.toggle('hidden',!cp);
       if(ps){ps.classList.toggle('hidden',selCt<2);
         if(selCt>=2){const countEl=ps.querySelector('.pill-count');const ctEl=ps.querySelector('.pill-sel-ct');if(countEl)countEl.textContent=selCt;if(ctEl)ctEl.textContent=selCt;ps.classList.add('has-count')}
       }
-      pg.classList.toggle('hidden',!locked&&!hiding&&!auto&&!fp&&!cp&&selCt<2);
+      pg.classList.toggle('hidden',!locked&&!hiding&&!auto&&!rules&&!fp&&!cp&&selCt<2);
       if(hiding&&ph){
         const ct=this.proj.items.filter(i=>i.hidden).length;
         const countEl=ph.querySelector('.pill-count');
@@ -1754,7 +1761,7 @@ const App={
     if(br)br.classList.toggle('disabled',!this.redoStack.length);
     /* Propagate Selection disabled state */
     const bp=document.getElementById('btn-propagate-sel'),bph=document.getElementById('propagate-hint');
-    if(bp){const noSel=!this.sel.length,isAuto=this.proj.schedulingMode==='scheduled',dis=noSel||isAuto;bp.classList.toggle('dd-disabled',dis);if(bph){bph.classList.toggle('hidden',!dis);bph.textContent=isAuto?'Auto-handled in scheduled mode':noSel?'Select an item to propagate':''}}
+    if(bp){const noSel=!this.sel.length,isAuto=!this._new()&&this.proj.schedulingMode==='scheduled',dis=noSel||isAuto;bp.classList.toggle('dd-disabled',dis);if(bph){bph.classList.toggle('hidden',!dis);bph.textContent=isAuto?'Auto-handled in scheduled mode':noSel?'Select an item to propagate':''}}
     /* FP split button: grey out main icon when sel!==1 (unless staged/painting) */
     const fpBtn=document.getElementById('btn-fp');
     if(fpBtn)fpBtn.classList.toggle('fp-disabled',this.sel.length!==1&&!this._fpMode&&!this._fpStaged);
@@ -1883,7 +1890,7 @@ const App={
   /* Compute endDate for a task based on its durMode. Always returns inclusive last day. */
   _calcEndDate(item){
     const start=item.startDate;const dur=item.duration||0;
-    if(this.proj.scheduleAroundNonWorking&&(item.durMode||'cal')!=='cal'){
+    if(this.proj.scheduleAroundNonWorking&&(this._new()||(item.durMode||'cal')!=='cal')){
       return this._addWorkingDays(start,dur) // inclusive last working day
     }
     return U.addDays(start,Math.max(0,dur-1)) // calendar days, inclusive last day
@@ -1916,6 +1923,10 @@ const App={
   /* Format duration label for timeline — shows W: #d, C: #d when applicable */
   _fmtDurLabel(it){
     if(!it.startDate||!it.endDate)return'';
+    if(this._new()){ /* always counted in the plan's working days */
+      const d=it.duration||1,wk=this.proj.scheduleAroundNonWorking,f=it.durationFmt;
+      return f==='weeks'?(d/(wk?5:7)).toFixed(1)+'w':f==='months'?(d/(wk?21.74:30.44)).toFixed(1)+'mo':d+'d'
+    }
     const isWork=this.proj.scheduleAroundNonWorking&&(it.durMode||'cal')==='work';
     // All endDates are inclusive, so calendar span = days + 1
     const calDays=U.days(it.startDate,it.endDate)+1;
@@ -1935,7 +1946,11 @@ const App={
     if(a<180){const mo=(a/30.44).toFixed(1);return primary+' · '+sign+'~'+mo+'mo'}
     const q=(a/91.3).toFixed(1);return primary+' · '+sign+'~'+q+'q'
   },
-  /* Format predecessors for CSV export — e.g. "Task A (FS+2d), Task B (SS)" */
+  /* Predecessors as row numbers of the exported file, e.g. "3FS+2d, 5SS": what other tools write, and what an import reads back. rows: item id → row. */
+  _fmtPredRows(it,rows){
+    return(it.deps||[]).filter(d=>rows.has(this.depId(d))).map(d=>{const ty=this.depType(d),l=this.depLag(d);return rows.get(this.depId(d))+(ty!=='FS'||l?ty:'')+(l?(l>0?'+':'')+l+'d':'')}).join(', ')
+  },
+  /* The same by name, for people — e.g. "Task A (FS+2d), Task B (SS)" */
   _fmtPreds(it){
     if(!it.deps?.length)return'';
     return it.deps.map(d=>{const pred=this.gi(this.depId(d));const name=pred?pred.name:'?';const type=this.depType(d);const lag=this.depLag(d);let s=name;if(type!=='FS'||lag!==0){s+=' ('+type;if(lag!==0)s+=(lag>0?'+':'')+lag+'d';s+=')'}return s}).join(', ')
@@ -1943,6 +1958,7 @@ const App={
   /* Recalculate all work-mode task endDates after non-working day config changes.
      In auto-scheduled mode also re-runs the scheduling engine. */
   _recalcNonWorkingDays(){
+    if(this._new()){this.runSchedule();return}
     for(const it of this.proj.items){
       if(it.type==='task'&&it.startDate&&it.duration!=null){
         it.endDate=this._calcEndDate(it);
@@ -1968,6 +1984,7 @@ const App={
 
   /* Propagate changes downstream from selected items */
   propagateFrom(sourceIds){
+    if(this._new()){this._respectLinks(sourceIds);return}
     this.snap();
     // Collect all downstream reachable items
     const visited=new Set(sourceIds),queue=[...sourceIds],downstream=[];
@@ -1993,6 +2010,7 @@ const App={
 
   /* Calculate float for all items (forward + backward pass) */
   calculateFloat(){
+    if(this._new()){const R=this._slack(this._net());for(const it of this.proj.items){const r=R.get(it.id);it._float=r?r.slack:null}return}
     const items=this.proj.items;
     // Freshen endDates so stale values never cause wrong float
     for(const it of items){if(it.type==='task'&&it.startDate&&it.duration!=null)it.endDate=this._calcEndDate(it)}
@@ -2078,6 +2096,7 @@ const App={
   /* Get set of items with violated dep links (successor starts too early) */
   getViolatedDepIds(){
     const violated=new Set();
+    if(this._new()){for(const[id,r]of this._net())if(r.late)violated.add(id);return violated}
     for(const item of this.proj.items){
       const dm=item.type==='task'?(item.durMode||'cal'):'work';
       for(const d of item.deps||[]){
@@ -2091,6 +2110,205 @@ const App={
         else if(type==='SF'){const pStart=pred.type==='task'?pred.startDate:pred.date;const iEnd=this._depEnd(item);if(pStart&&iEnd&&iEnd<this._addLagWorkingDays(pStart,lag,dm))violated.add(item.id);continue}
         if(required&&iStart&&iStart<required)violated.add(item.id)}}
     return violated
+  },
+
+  /* ===== DATE RULES SINCE v0.55.0 (proj.schedRules 2) =====
+     The same rules as the well-known planning tools:
+     - A task is either Auto (it follows its links) or Pinned (it holds its dates). proj.autoNew only says what new ones start as.
+     - Durations, lags and slack count working days. With "Schedule around weekends & holidays" off, every day is one.
+     - A milestone takes no time. It sits at the end of the day its links finish on, or at the start of its own day.
+     - An Auto task never starts on a day off, and noEarlier (set by dragging it later) holds it back.
+     Projects without schedRules keep the earlier rules, in the functions above and below, unchanged. */
+  _new(){return this.proj.schedRules>=2},
+  /* Do linked dates move by themselves? */
+  _auto(){return this._new()||this.proj.schedulingMode==='scheduled'},
+  _follows(it){return this._auto()&&!!it.deps?.length&&!it.pinned},
+  /* The working calendar as a number line. pos(n): working days before day n. day(k): the day at position k. Days are whole numbers since 1970, so no time zone can shift them. */
+  _wcal(){
+    const p=this.proj,on=!!p.scheduleAroundNonWorking,dn=s=>Math.round(Date.UTC(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10))/864e5);
+    const iso=n=>{const d=new Date(n*864e5);return isNaN(d)?'':d.toISOString().slice(0,10)};
+    if(!on)return{dn,iso,pos:n=>n,day:k=>k};
+    const key=JSON.stringify((p.holidays||[]).filter(h=>h.schedAround).map(h=>[h.start,h.end]));
+    if(!this._wcOff||this._wcKey!==key){
+      const S=new Set();
+      for(const h of p.holidays||[])if(h.schedAround&&h.start){const a=dn(h.start),b=Math.min(dn(h.end||h.start),a+3660);for(let n=a;n<=b;n++)if(((n+3)%7+7)%7<5)S.add(n)}
+      this._wcOff=[...S].sort((a,b)=>a-b);this._wcKey=key;
+    }
+    const H=this._wcOff,before=n=>{let a=0,b=H.length;while(a<b){const m=(a+b)>>1;if(H[m]<n)a=m+1;else b=m}return a};
+    const week=n=>{const x=n+3,w=Math.floor(x/7);return w*5+Math.min(x-w*7,5)},back=k=>{const w=Math.floor(k/5);return w*7+(k-w*5)-3};
+    return{dn,iso,pos:n=>week(n)-before(n),day:k=>{let h=0;for(;;){const n=back(k+h),g=before(n+1);if(g===h)return n;h=g}}}
+  },
+  /* Where everything goes. A task fills the positions [s,f). For each item: a and b, its dates; req, the earliest its links
+     allow (null without links); link, the same as a date; late, Pinned too early for its links; by, what each link asks for. */
+  _net(){
+    const C=this._wcal(),R=new Map(),T=new Map(this.proj.items.map(i=>[i.id,i]));
+    for(const id of this.topoSort()){
+      const it=T.get(id),ms=it.type!=='task',A=ms?it.date:it.startDate;if(!A)continue;
+      const a=C.dn(A),b=ms?a:C.dn(it.endDate||A),from=C.pos(a);let n=0,req=null;const by=new Map(),pr=[];
+      if(!ms)n=it.pinned?Math.max(0,C.pos(b+1)-from):it.durMode!=='work'||!(it.duration>0)?Math.max(1,C.pos(b+1)-from):Math.max(1,Math.round(it.duration));
+      for(const d of it.deps||[]){
+        const q=R.get(this.depId(d));if(!q)continue;const ty=this.depType(d),l=Math.round(+this.depLag(d)||0);
+        const c=ty==='SS'?q.s+l:ty==='FF'?q.f+l-n:ty==='SF'?q.s+l-n:q.f+l;by.set(q.id,c);pr.push([q,ty,c]);if(req==null||c>req)req=c;
+      }
+      const r={id,it,ms,n,req,by,late:false,a:A,b:ms?A:it.endDate||A,pin:!!it.pinned};
+      /* which side of midnight a milestone is on: 1 = the end of a day, because the work before it ends then */
+      const side=s=>pr.some(([q,ty,c])=>c===s&&!(q.ms?q.end:ty==='FS'||ty==='FF'))?0:1,at=(s,e)=>C.iso(C.day(e?s-1:s));
+      if(it.pinned){
+        if(ms){const hi=C.pos(a+1);r.s=req==null?from:Math.min(Math.max(req,from),hi);r.end=r.s===hi&&hi>from?1:0;r.max=hi}
+        else r.s=r.max=from;
+        r.late=req!=null&&req>r.max;
+      }else if(req==null){r.s=from;r.end=0;r.a=r.b=C.iso(C.day(from))}
+      else{
+        const hold=it.noEarlier?C.pos(C.dn(it.noEarlier)):-Infinity;
+        r.s=Math.max(req,hold);r.end=ms&&hold<r.s?side(r.s):0;r.a=r.b=at(r.s,r.end);
+      }
+      if(req!=null)r.link=at(req,ms?side(req):0);
+      r.f=r.s+n;if(!it.pinned&&!ms)r.b=C.iso(C.day(r.f-1));
+      R.set(id,r);
+    }
+    return R
+  },
+  /* Slack: how many working days an item can slip before the last one does. 0 or less is critical. */
+  _slack(R){
+    let end=-Infinity;const ids=[...R.keys()];for(const r of R.values())end=Math.max(end,r.f);
+    for(const r of R.values())r.lf=end;
+    for(let i=ids.length-1;i>=0;i--){
+      const r=R.get(ids[i]);r.ls=r.lf-r.n;r.slack=r.ls-r.s;
+      for(const d of r.it.deps||[]){const q=R.get(this.depId(d));if(!q)continue;const ty=this.depType(d),l=Math.round(+this.depLag(d)||0);
+        q.lf=Math.min(q.lf,ty==='SS'?r.ls-l+q.n:ty==='FF'?r.lf-l:ty==='SF'?r.lf-l+q.n:r.ls-l)}
+    }
+    return R
+  },
+  /* Put the dates in. Pinned items keep theirs; only the count of working days in between is brought up to date. */
+  _applyNet(){
+    let n=0;const put=(o,k,v)=>{if(o[k]!==v){o[k]=v;n++}};
+    for(const r of this._net().values()){
+      const it=r.it;
+      if(r.ms){if(!r.pin)put(it,'date',r.a);continue}
+      if(!r.pin){put(it,'startDate',r.a);put(it,'endDate',r.b)}
+      put(it,'duration',Math.max(1,r.n));put(it,'durMode','work');
+    }
+    return n
+  },
+  /* After a person has put items somewhere: an Auto one with links stays Auto. Later than its links allow, it starts no earlier than that day. */
+  _follow(ids,quiet){
+    if(!this._new())return;
+    const set=new Set(ids),C=this._wcal(),later=[],back=[],T=new Map(this.proj.items.map(i=>[i.id,i]));
+    if(![...set].some(id=>{const it=T.get(id);return it&&this._follows(it)}))return;
+    for(const id of this.topoSort()){
+      const it=T.get(id);if(!set.has(id)||it.pinned)continue;
+      const had=it.noEarlier,want=it.type==='task'?it.startDate:it.date;delete it.noEarlier;
+      const r=want&&it.deps?.length?this._net().get(id):null;if(!r||r.req==null)continue;
+      if(!had&&it.deps.some(d=>set.has(this.depId(d))))continue; // moved together with what it follows
+      const w=C.iso(C.day(C.pos(C.dn(want))));
+      if(w>r.link){it.noEarlier=w;later.push(it)}else if(w<r.link)back.push(it);
+    }
+    if(quiet)return;
+    if(back.length)this.toast('\u2190 Snapped back \u2014 can\u2019t start before dependencies allow','info');
+    else if(later.length)this.toast(later.length===1?'Starts no earlier than '+U.fmt(later[0].noEarlier,'MMM D')+', and still follows its links':later.length+' items start no earlier than where you put them, and still follow their links','info',5000,'Undo',this._undoThis());
+  },
+  /* Auto or Pinned, for some items at once. keep: whatever would move earlier starts no earlier than it does now. */
+  _setPin(items,on,keep){
+    if(!this._new()){items.forEach(i=>{i.pinned=on});return true}
+    if(!on&&items.some(i=>i.pinned)&&!this._checkTier('auto_scheduling')){this._gateToast('Auto-Scheduling');return false}
+    const held=[];
+    items.forEach(i=>{if(!on&&i.pinned&&keep&&i.deps?.length){i.noEarlier=i.type==='task'?i.startDate:i.date;held.push(i)}if(on)delete i.noEarlier;i.pinned=on});
+    this._dropIdle(held);return true
+  },
+  /* A "no earlier than" that changes nothing is only clutter */
+  _dropIdle(items){if(!items.length)return;const R=this._net();for(const i of items){const r=R.get(i.id);if(!r||r.req==null||(i.noEarlier||'')<=r.link)delete i.noEarlier}},
+  _pinnedLate(id){return[...this._net().values()].some(r=>r.late&&r.by.has(id))},
+  /* Move the pinned items after these ones that start too early for their links, once. They stay pinned, and nothing moves earlier. */
+  _respectLinks(ids){
+    const seen=new Set(ids),q=[...ids],after=new Map();
+    for(const it of this.proj.items)for(const d of it.deps||[]){const k=this.depId(d);after.has(k)?after.get(k).push(it.id):after.set(k,[it.id])}
+    while(q.length)for(const n of after.get(q.shift())||[])if(!seen.has(n)){seen.add(n);q.push(n)}
+    if(!this.proj.items.some(i=>seen.has(i.id)&&i.pinned&&i.deps?.length)||![...this._net().values()].some(r=>r.late&&seen.has(r.id))){this.toast('Nothing to move: no pinned item here starts too early for its links');return}
+    this.snap();let n=0;
+    for(const id of this.topoSort()){
+      if(!seen.has(id))continue;const r=this._net().get(id);if(!r||!r.late)continue;
+      const it=r.it;if(r.ms)it.date=r.link;else{it.startDate=r.link;it.endDate=this._calcEndDate(it)}n++;
+    }
+    if(this.proj.autoRange)this.autoRange();this.sched();this.autoSave();this.refreshPanel();
+    this.toast('Moved '+n+' pinned item'+(n===1?'':'s')+' to where the links allow','success',5000,'Undo',this._undoThis())
+  },
+  /* When everything is pinned, a pin on every bar says nothing. It appears once the project also has items on Auto. */
+  _showPins(){return!this._new()||this.proj.items.some(i=>!i.pinned)},
+  _startPinned(){return this._new()&&!this.proj.autoNew},
+  /* What a new task gets: two weeks */
+  _newDur(it){
+    if(this._new()){it.duration=this.proj.scheduleAroundNonWorking?10:14;it.durMode='work'}else{it.duration=14;it.durMode='cal'}
+    it.endDate=this._calcEndDate(it)
+  },
+  /* Bring an older project to these rules, in place. Tasks keep their dates and get a length in working days; lags in calendar days
+     become the working days they span. In a Manual project every item becomes pinned, so no date can move.
+     hold: in an Auto-Scheduled one, pin what would move, so that every date stays. */
+  _toNewRules(hold){
+    const p=this.proj,wasAuto=p.schedulingMode==='scheduled',T=new Map(p.items.map(i=>[i.id,i]));p.schedRules=2;p.autoNew=wasAuto;p.schedulingMode='manual';
+    const C=this._wcal(),lag=new Map(),S=i=>C.dn(i.type==='task'?i.startDate:i.date),E=i=>C.dn(i.type==='task'?i.endDate:i.date)+1;
+    for(const it of p.items){
+      if(it.type!=='task'||(it.durMode||'cal')!=='cal'||!it.startDate||!it.endDate)continue;
+      for(const d of it.deps||[]){const q=T.get(this.depId(d)),l=this.depLag(d);if(!q||!l||!(q.type==='task'?q.startDate&&q.endDate:q.date))continue;const at=/^S/.test(this.depType(d))?S(q):E(q);lag.set(d,C.pos(at+Math.round(l))-C.pos(at))}
+    }
+    for(const[d,l]of lag)d.lag=l;
+    for(const it of p.items){
+      delete it.noEarlier;if(!wasAuto)it.pinned=true;
+      if(it.type==='task'&&it.startDate&&it.endDate){if((it.durMode||'cal')==='cal'||!(it.duration>0))it.duration=Math.max(1,C.pos(C.dn(it.endDate)+1)-C.pos(C.dn(it.startDate)));it.durMode='work'}
+    }
+    if(hold)for(let i=0;i<=p.items.length;i++){const m=[...this._net().values()].filter(r=>!r.pin&&(r.ms?r.a!==r.it.date:r.a!==r.it.startDate||r.b!==r.it.endDate));if(!m.length)break;m.forEach(r=>{r.it.pinned=true})}
+    this._applyNet()
+  },
+  /* What updating this project would change. Works on a copy. */
+  _rulesPreview(hold){
+    const was=this.proj,linked=new Set();
+    for(const i of was.items)for(const d of i.deps||[])if(was.items.some(x=>x.id===this.depId(d))){linked.add(i.id);linked.add(this.depId(d))}
+    const crit=()=>new Set([...(this.getCriticalPath()||[])].filter(id=>linked.has(id))),r={dates:[],on:[],off:[],pinned:0};
+    try{
+      this.proj=U.deep(was);this.runSchedule();const old=new Map(U.deep(this.proj.items).map(i=>[i.id,i])),c0=crit();
+      this.proj=U.deep(was);this.runSchedule();this._toNewRules(hold);const c1=crit();
+      for(const i of this.proj.items){
+        const o=old.get(i.id),k=i.type==='task'?['startDate','endDate']:['date','date'];if(!o)continue;
+        if(o[k[0]]!==i[k[0]]||o[k[1]]!==i[k[1]])r.dates.push({name:i.name,ms:i.type!=='task',s0:o[k[0]],e0:o[k[1]],s1:i[k[0]],e1:i[k[1]]});
+        if(i.pinned&&!o.pinned)r.pinned++;
+        if(c1.has(i.id)&&!c0.has(i.id))r.on.push(i.name);if(c0.has(i.id)&&!c1.has(i.id))r.off.push(i.name);
+      }
+    }finally{this.proj=was}
+    return r
+  },
+  showRulesUpdate(){
+    if(this._new()){this.toast('This timeline already uses the current date rules');return}
+    const $=id=>document.getElementById(id),p=this.proj,auto=p.schedulingMode==='scheduled',e=U.esc,f=d=>e(U.fmt(d,'MMM D, YYYY'));
+    const n=(k,w)=>k+' '+w+(k===1?'':'s'),names=a=>a.slice(0,12).map(x=>'<strong>'+e(x)+'</strong>').join(', ')+(a.length>12?' and '+(a.length-12)+' more':'');
+    const draw=()=>{
+      const r=this._rulesPreview($('rules-hold').checked);
+      let h='<div class="rules-sum"><strong>'+(r.dates.length?n(r.dates.length,'item')+' would get other dates':'No date would change')+'</strong><span>'+(r.on.length||r.off.length?'The critical path would change':'The critical path stays the same')+(r.pinned?', and '+n(r.pinned,'item')+' would become pinned':'')+'.</span></div>';
+      if(r.dates.length)h+='<div class="rules-list"><table><tr><th>Item</th><th>Now</th><th>After</th></tr>'+r.dates.slice(0,300).map(c=>'<tr><td>'+e(c.name)+'</td><td>'+f(c.s0)+(c.ms?'':' to '+f(c.e0))+'</td><td>'+f(c.s1)+(c.ms?'':' to '+f(c.e1))+'</td></tr>').join('')+'</table>'+(r.dates.length>300?'<div>and '+(r.dates.length-300)+' more</div>':'')+'</div>';
+      if(r.on.length)h+='<p>Would become critical: '+names(r.on)+'.</p>';
+      if(r.off.length)h+='<p>Would no longer be critical: '+names(r.off)+'.</p>';
+      $('rules-body').innerHTML=h;
+    };
+    $('rules-hold').checked=false;$('rules-hold-row').classList.toggle('hidden',!auto);
+    $('rules-what').innerHTML=(auto?'':'<li>Every item becomes <strong>Pinned</strong>, so it holds its date, as now. You can then set single ones to <strong>Auto</strong>, and they follow their links.</li>')
+      +'<li>Lengths, lags and slack count working days.</li><li>A milestone takes no time: it sits on the day the work before it ends.</li><li>The critical path is worked out correctly for every kind of link.</li>';
+    $('rules-hold').onchange=draw;draw();this.showModal('rules-modal')
+  },
+  applyRulesUpdate(){
+    if(this._new())return;const hold=document.getElementById('rules-hold').checked;
+    this.snap();this.runSchedule();this._toNewRules(hold);this._rulesOff=null;
+    document.getElementById('rules-modal').classList.add('hidden');
+    if(this.proj.autoRange)this.autoRange();this.sched();this.autoSave();this.refreshPanel();
+    this.toast('This timeline now uses the current date rules','success',10000,'Undo',this._undoThis())
+  },
+  /* An older project whose critical path the current rules would draw differently: say so while the critical path or the slack is on screen */
+  _rulesHint(){
+    const pill=document.getElementById('pill-rules');if(!pill)return false;
+    let on=!this._new()&&(this._critPath||this.proj.showFloat)&&this._rulesHush!==this.proj.name&&this.proj.items.some(i=>i.deps?.length);
+    if(on){
+      const key=this.proj.items.length+JSON.stringify(this.proj.items.map(i=>[i.startDate,i.endDate,i.date,i.duration,i.pinned?1:0,i.deps]));
+      if(!this._rulesOff||this._rulesOff.key!==key){const r=this._rulesPreview();this._rulesOff={key,on:!!(r.on.length||r.off.length)}}
+      on=this._rulesOff.on;
+    }
+    pill.classList.toggle('hidden',!on);return on
   },
 
   /* ===== SCHEDULING ENGINE (Phase 2) ===== */
@@ -2141,6 +2359,7 @@ const App={
     return dryRun?changes:applied
   },
   runSchedule(){
+    if(this._new()){this._applyNet();return}
     if(this.proj.schedulingMode!=='scheduled')return;
     // Freshen root item endDates so _depEnd reads correct values
     for(const it of this.proj.items){if(it.type==='task'&&it.startDate&&it.duration!=null)it.endDate=this._calcEndDate(it)}
@@ -2149,22 +2368,28 @@ const App={
       if(n===0)break; // stable
     }
   },
+  /* The same bar, counted in working days: 14 calendar days from Monday are 10 working days, not 14 */
+  _calToWork(it){
+    it.durMode='work';
+    if(it.startDate&&it.endDate)it.duration=Math.max(1,this._countWorkingDays(it.startDate,U.addDays(it.endDate,1)));
+    it.endDate=this._calcEndDate(it)
+  },
   /* Preview what would change switching to scheduled mode */
   previewScheduleTransition(convertToWork){
     const backup=U.deep(this.proj.items);
+    if(this._new()){this._setPin(this.proj.items,false,convertToWork);this._applyNet();convertToWork=false}
+    else{
     // Optionally convert all tasks to work-day mode first
     if(convertToWork){
       this.proj.items.forEach(it=>{
-        if(it.type==='task'&&(it.durMode||'cal')==='cal'){
-          it.durMode='work';
-          it.endDate=this._calcEndDate(it);
-        }
+        if(it.type==='task'&&(it.durMode||'cal')==='cal')this._calToWork(it);
       })
     }
     // Run engine passes
     for(let pass=0;pass<5;pass++){
       const n=this._runSchedulePass(false);
       if(n===0)break;
+    }
     }
     // Compute diff between backup and current
     const changes=[];
@@ -2195,7 +2420,8 @@ const App={
     try{
     const convertCb=document.getElementById('sched-tr-convert');
     if(convertCb)convertCb.checked=true;
-    const self=this;
+    const self=this,isNew=this._new();
+    document.querySelectorAll('#sched-transition-modal [data-rules]').forEach(e=>e.classList.toggle('hidden',e.dataset.rules!==(isNew?'new':'old')));
     const buildPreview=()=>{
       const convert=convertCb?convertCb.checked:true;
       const changes=self.previewScheduleTransition(convert);
@@ -2233,8 +2459,9 @@ const App={
       self._schedConvertToWork=convert;
       // If no changes at all, auto-apply
       if(!changes.length){
+        if(isNew){self.applyScheduleTransition();return false}
         self.snap();self.proj.schedulingMode='scheduled';
-        if(convert)self.proj.items.forEach(it=>{if(it.type==='task'&&(it.durMode||'cal')==='cal'){it.durMode='work';it.endDate=self._calcEndDate(it)}});
+        if(convert)self.proj.items.forEach(it=>{if(it.type==='task'&&(it.durMode||'cal')==='cal')self._calToWork(it)});
         self.runSchedule();self.sched();self.autoSave();
         self.toast('✅ Auto-Scheduled mode active');
         return false // signal: don't show modal
@@ -2254,6 +2481,7 @@ const App={
     }
   },
   toggleSchedulingMode(){
+    if(this._new()){this._setAutoNew(!this.proj.autoNew);return}
     if(this.proj.schedulingMode==='scheduled'){
       this.snap();this.proj.schedulingMode='manual';
       this.sched();this.autoSave();
@@ -2264,15 +2492,29 @@ const App={
       this.showScheduleTransition();
     }
   },
+  /* What new items start as. Those already there stay as they are, with an offer to change them too. */
+  _setAutoNew(on){
+    if(on&&!this._checkTier('auto_scheduling')){this._gateToast('Auto-Scheduling');return false}
+    this.snap();this.proj.autoNew=on;this.sched();this.autoSave();
+    const n=this.proj.items.filter(i=>on?i.pinned:!i.pinned).length;
+    if(!n)this.toast('New items start as '+(on?'Auto':'Pinned'));
+    else if(on)this.toast('New items start as Auto. The '+n+' pinned now stay pinned','info',8000,'Set all to Auto\u2026',()=>this.showScheduleTransition());
+    else this.toast('New items start as Pinned. The '+n+' on Auto now still follow their links','info',8000,'Pin all',()=>{this.snap();this._setPin(this.proj.items,true);this.sched();this.autoSave();this.refreshPanel();this.toast('Everything is pinned to its date')});
+    return true
+  },
   applyScheduleTransition(){
+    if(this._new()){
+      this.snap();if(!this._setPin(this.proj.items,false,this._schedConvertToWork))return;
+      this.proj.autoNew=true;this.runSchedule();document.getElementById('sched-transition-modal').classList.add('hidden');
+      if(this.proj.autoRange)this.autoRange();this.sched();this.autoSave();this.refreshPanel();
+      const n=this._schedTransitionChanges?.length||0;
+      this.toast('Every item is on Auto'+(n?', '+n+' moved':', and no date moved'),'success',6000,'Undo',this._undoThis());return
+    }
     this.snap();
     // Convert to working days if checkbox was checked
     if(this._schedConvertToWork){
       this.proj.items.forEach(it=>{
-        if(it.type==='task'&&(it.durMode||'cal')==='cal'){
-          it.durMode='work';
-          it.endDate=this._calcEndDate(it);
-        }
+        if(it.type==='task'&&(it.durMode||'cal')==='cal')this._calToWork(it);
       })
     }
     this.proj.schedulingMode='scheduled';
@@ -2422,8 +2664,12 @@ const App={
     on('btn-lock',()=>{this.$.tools_dropdown.classList.add('hidden');this.proj.locked=!this.proj.locked;this.proj.lockH=this.proj.locked;this.proj.lockV=this.proj.locked;this.sched();this.autoSave();this.toast(this.proj.locked?'Locked':'Unlocked')});
     on('btn-hide',()=>{this.$.tools_dropdown.classList.add('hidden');this.proj.hideMode=!this.proj.hideMode;this.sched();this.toast(this.proj.hideMode?'Hiding hidden':'Showing all')});
     on('btn-crit-path',()=>{this.$.tools_dropdown.classList.add('hidden');this.toggleCritPath()});
-    on('btn-propagate-sel',()=>{this.$.tools_dropdown.classList.add('hidden');if(document.getElementById('btn-propagate-sel')?.classList.contains('dd-disabled'))return;if(!this.sel.length){this.toast('Select items first','error');return}if(this.proj.schedulingMode==='scheduled'){this.toast('In Auto-Scheduled mode, dates update automatically','info');return}this.propagateFrom(this.sel)});
+    on('btn-propagate-sel',()=>{this.$.tools_dropdown.classList.add('hidden');if(document.getElementById('btn-propagate-sel')?.classList.contains('dd-disabled'))return;if(!this.sel.length){this.toast('Select items first','error');return}if(!this._new()&&this.proj.schedulingMode==='scheduled'){this.toast('In Auto-Scheduled mode, dates update automatically','info');return}this.propagateFrom(this.sel)});
     on('btn-toggle-sched',()=>{this.$.tools_dropdown.classList.add('hidden');this.toggleSchedulingMode()});
+    on('btn-all-auto',()=>{this.$.tools_dropdown.classList.add('hidden');if(!this._checkTier('auto_scheduling')){this._gateToast('Auto-Scheduling');return}this.showScheduleTransition()});
+    on('btn-rules',()=>{this.$.tools_dropdown.classList.add('hidden');this.showRulesUpdate()});
+    on('btn-rules-apply',()=>this.applyRulesUpdate());on('btn-rules-see',()=>this.showRulesUpdate());
+    on('btn-rules-settings',()=>{document.getElementById('settings-modal').classList.add('hidden');this.showRulesUpdate()});
     on('btn-lasso',()=>{this.$.tools_dropdown.classList.add('hidden');this._scDispatch.toggleLasso.call(this)});
     on('btn-pan',()=>{this.$.tools_dropdown.classList.add('hidden');this._scDispatch.togglePan.call(this)});
     on('btn-present',()=>{this.$.tools_dropdown.classList.add('hidden');this.togglePresMode()});
@@ -2505,7 +2751,7 @@ const App={
     /* Mode indicator pill events */
     if(this.$.pill_group){
       const pg=this.$.pill_group;
-      pg.addEventListener('click',e=>{const btn=e.target.closest('.pill-x');if(!btn)return;const p=btn.dataset.pill;if(p==='lock'){this.proj.locked=false;this.proj.lockH=false;this.proj.lockV=false;this.sched();this.autoSave();this.toast('Unlocked')}else if(p==='hide'){this.proj.hideMode=false;this.sched();this.toast('Showing all')}else if(p==='auto'){this.toggleSchedulingMode()}else if(p==='fp'){this.deactivateFP()}else if(p==='cp'){this.toggleCritPath()}else if(p==='sel'){this.sel=[];this.closePanel();this.sched()}});
+      pg.addEventListener('click',e=>{const btn=e.target.closest('.pill-x');if(!btn)return;const p=btn.dataset.pill;if(p==='lock'){this.proj.locked=false;this.proj.lockH=false;this.proj.lockV=false;this.sched();this.autoSave();this.toast('Unlocked')}else if(p==='hide'){this.proj.hideMode=false;this.sched();this.toast('Showing all')}else if(p==='auto'){this.toggleSchedulingMode()}else if(p==='rules'){this._rulesHush=this.proj.name;this.updateStatus()}else if(p==='fp'){this.deactivateFP()}else if(p==='cp'){this.toggleCritPath()}else if(p==='sel'){this.sel=[];this.closePanel();this.sched()}});
     }
     this.$.ts_sel.onchange=e=>{this.snap();const prev=this.proj.timescale;this.proj.timescale=e.target.value;if(e.target.value==='days'){const days=U.days(this.proj.timelineStart,this.proj.timelineEnd);if(days>365)this.toast('Days scale works best for timelines under 6 months','info')}if(prev!==e.target.value)this.smartZoomForScale(e.target.value);else this.sched()};
     this.$.hl_sel.onchange=e=>{this.snap();this.proj.headerLayers=+e.target.value;this.sched()};
@@ -2643,7 +2889,7 @@ const App={
       const tl=this.view==='timeline'||this.view==='split';
       if(action.ctx==='tl'&&!tl)return;
       if(action.ctx==='sel'&&!this.sel.length)return;
-      if(action.ctx==='sel-manual'&&(!this.sel.length||this.proj.schedulingMode==='scheduled'))return;
+      if(action.ctx==='sel-manual'&&(!this.sel.length||!this._new()&&this.proj.schedulingMode==='scheduled'))return;
       if(action.special===true){e.preventDefault();this._handleEscape();return}
       if(action.special==='nudge'){e.preventDefault();this._handleNudgeKey(actionId,e.ctrlKey||e.metaKey);return}
       e.preventDefault();
@@ -2718,12 +2964,15 @@ const App={
       const it=this.gi(id);if(!it)return;
       if(key==='ArrowLeft'||key==='ArrowRight'){
         const d=key==='ArrowRight'?step:-step;
+        if(this._new()&&!it.pinned){ /* Auto items never sit on a day off, so step over them */
+          const C=this._wcal(),k=it.type==='task'?'startDate':'date',on=it[k];it[k]=C.iso(C.day(C.pos(C.dn(on))+d));if(it.type==='task')it.endDate=this._calcEndDate(it);return}
         if(it.type==='milestone')it.date=U.addDays(it.date,d);
         else{it.startDate=U.addDays(it.startDate,d);it.endDate=U.addDays(it.endDate,d)}
       }else{
         const d=key==='ArrowDown'?1:-1;it.subRow=Math.max(0,(it.subRow||0)+d);
       }
     });
+    if(isH)this._follow(this.sel,true);
     if(this.proj.autoRange)this.autoRange();this.sched();this.autoSave();this.refreshPanel()
   },
 
@@ -3681,8 +3930,8 @@ const App={
     const d=atDate||U.iso(new Date());
     const subSwId=atSubSwId||'';
     const subRow=typeof atSubRow==='number'?atSubRow:0;
-    const it={id:U.id(),type,name:type==='milestone'?'New Milestone':'New Task',swimlaneId:sl.id,subSwimId:subSwId,subRow,color:COLORS[this.proj.items.length%COLORS.length],iconType:'triangle',labelPosition:'right',showDate:true,showDuration:false,showOwner:false,durationFmt:'days',showStartDate:false,showEndDate:false,textColor:'',edgeTextColor:'',dateFormat:'',deps:[],progress:0,pinned:false,hidden:false,duration:null,fontSize:0,owner:'',notes:'',status:'',statusDate:'',vLine:{enabled:false,style:'dashed',color:'#999999',direction:'both',extent:'swim'},links:[]};
-    if(type==='milestone')it.date=d;else{it.startDate=d;it.duration=14;it.durMode='cal';it.endDate=this._calcEndDate(it)}
+    const it={id:U.id(),type,name:type==='milestone'?'New Milestone':'New Task',swimlaneId:sl.id,subSwimId:subSwId,subRow,color:COLORS[this.proj.items.length%COLORS.length],iconType:'triangle',labelPosition:'right',showDate:true,showDuration:false,showOwner:false,durationFmt:'days',showStartDate:false,showEndDate:false,textColor:'',edgeTextColor:'',dateFormat:'',deps:[],progress:0,pinned:this._startPinned(),hidden:false,duration:null,fontSize:0,owner:'',notes:'',status:'',statusDate:'',vLine:{enabled:false,style:'dashed',color:'#999999',direction:'both',extent:'swim'},links:[]};
+    if(type==='milestone')it.date=d;else{it.startDate=d;this._newDur(it)}
     this.proj.items.push(it);this.sel=[it.id];this.openPanel(it);
     if(this.proj.autoRange)this.autoRange();this.sched();this.autoSave()
   },
@@ -3742,9 +3991,9 @@ const App={
     document.getElementById('ctx-open-primary')?.classList.toggle('ctx-disabled',!selHasLinks);
     document.getElementById('ctx-open-all')?.classList.toggle('ctx-disabled',!selHasLinks);
     // Toggle propagate vs auto-schedule label
-    const isScheduled=this.proj.schedulingMode==='scheduled';
+    const isNew=this._new(),isScheduled=!isNew&&this.proj.schedulingMode==='scheduled';
     const cp=document.getElementById('ctx-propagate'),ca=document.getElementById('ctx-sched-auto');
-    if(cp)cp.classList.toggle('hidden',isScheduled);if(ca)ca.classList.toggle('hidden',!isScheduled);
+    if(cp){cp.classList.toggle('hidden',isScheduled);cp.textContent=isNew?'🔀 Move pinned items after this to fit links':'🔀 Propagate to Successors'}const cpin=document.getElementById('ctx-pin');if(cpin)cpin.textContent=isNew?(this.sel.length&&this.sel.every(id=>this.gi(id)?.pinned)?'📐 Set to Auto (follow links)':'📌 Pin to its date'):'📌 Toggle Pin';if(ca)ca.classList.toggle('hidden',!isScheduled);
     /* Populate status submenu */
     const ctxSub=document.getElementById('ctx-status-sub');
     if(ctxSub){
@@ -3779,7 +4028,7 @@ const App={
       case'open-primary-link':this.openPrimaryLinks();break;
       case'open-all-links':this.openAllLinks();break;
       case'toggle-hidden':this.snap();this.sel.forEach(id=>{const i=this.gi(id);if(i)i.hidden=!i.hidden});this.sched();this.autoSave();if(this.proj.hideMode)this._hintHidePill();break;
-      case'toggle-pin':this.snap();this.sel.forEach(id=>{const i=this.gi(id);if(i)i.pinned=!i.pinned});this.sched();this.autoSave();break;
+      case'toggle-pin':{this.snap();const its=this.sel.map(id=>this.gi(id)).filter(Boolean);if(this._new())this._setPin(its,!its.every(i=>i.pinned));else its.forEach(i=>{i.pinned=!i.pinned});this.sched();this.autoSave();this.refreshPanel();break}
       case'propagate':this.propagateFrom(this.sel);break;
       case'clear-deps':this.snap();this.sel.forEach(id=>{const i=this.gi(id);if(i)i.deps=[]});this.sched();this.autoSave();break;
       case'auto-arrange':this.autoArrange(this.sel.length?'selection':'all');break;
@@ -3866,7 +4115,7 @@ const App={
     const id=this._dtCtxItemId;if(!id)return;
     const it=this.gi(id);if(!it)return;
     this.snap();
-    if(a==='toggle-pin')it.pinned=!it.pinned;
+    if(a==='toggle-pin')this._setPin([it],!it.pinned);
     else if(a==='toggle-hidden'){it.hidden=!it.hidden;if(this.proj.hideMode)this._hintHidePill()}
     this.sched();this.autoSave();if(this.editItem&&this.editItem.id===id)this.renderPanel(it);
   },
@@ -4354,19 +4603,21 @@ const App={
     try{
     const smCards=document.getElementById('sched-mode-cards');
     if(smCards){
-      this._pendingSchedMode=p.schedulingMode||'manual';
+      const nw=this._new(),label=(c,on)=>(on?'✅ ':'◻ ')+(nw?(c.dataset.mode==='manual'?'Pinned':'Auto'):(c.dataset.mode==='manual'?'Manual':'Auto-Scheduled'));
+      this._pendingSchedMode=nw?(p.autoNew?'scheduled':'manual'):p.schedulingMode||'manual';
+      document.querySelectorAll('#sect-scheduling [data-rules]').forEach(e=>e.classList.toggle('hidden',e.dataset.rules!==(nw?'new':'old')));
       smCards.querySelectorAll('.sched-card').forEach(c=>{
         const isActive=c.dataset.mode===this._pendingSchedMode;
         c.classList.toggle('active',isActive);
         c.style.borderColor=isActive?'var(--acc)':'var(--brd)';
         const titleDiv=c.querySelector('div');
-        if(titleDiv)titleDiv.textContent=isActive?(c.dataset.mode==='manual'?'✅ Manual':'✅ Auto-Scheduled'):(c.dataset.mode==='manual'?'◻ Manual':'◻ Auto-Scheduled');
+        if(titleDiv)titleDiv.textContent=label(c,isActive);
         c.onclick=()=>{this._pendingSchedMode=c.dataset.mode;smCards.querySelectorAll('.sched-card').forEach(cc=>{
           const a=cc.dataset.mode===c.dataset.mode;
           cc.classList.toggle('active',a);
           cc.style.borderColor=a?'var(--acc)':'var(--brd)';
           const td=cc.querySelector('div');
-          if(td)td.textContent=a?(cc.dataset.mode==='manual'?'✅ Manual':'✅ Auto-Scheduled'):(cc.dataset.mode==='manual'?'◻ Manual':'◻ Auto-Scheduled')})}
+          if(td)td.textContent=label(cc,a)})}
       })
     }
     /* PRO badge on Auto-Scheduled card if gated */
@@ -4490,7 +4741,11 @@ const App={
     try{
     const activeCard=document.querySelector('#sched-mode-cards .sched-card.active');
     const newMode=activeCard?.dataset?.mode||this._pendingSchedMode||p.schedulingMode||'manual';
-    const oldMode=p.schedulingMode||'manual';
+    const oldMode=this._new()?newMode:p.schedulingMode||'manual';
+    if(this._new()&&(newMode==='scheduled')!==p.autoNew){
+      if(p.autoRange)this.autoRange();this.applyTheme();document.getElementById('settings-modal').classList.add('hidden');
+      this._setAutoNew(newMode==='scheduled');return
+    }
     if(newMode==='scheduled'&&oldMode==='manual'){
       if(!this._checkTier('auto_scheduling')){this._gateToast('Auto-Scheduling');return}
       if(p.autoRange)this.autoRange();this.applyTheme();
@@ -4517,10 +4772,10 @@ const App={
     if(changed)this.sched();
   },
 
-  showPaste(){this.$.paste_sw.innerHTML=this.proj.swimlanes.map(s=>`<option value="${s.id}">${U.esc(s.name)}</option>`).join('');this.$.paste_ta.value='';this.$.paste_prev.textContent='';this._impData=null;this._impMappings=[];this._impOverloads=[];this._impSelSrc=null;this._impStatusMap={};this._impPreset=null;this._impDetected=null;this._impDurMode='cal';this._impDefDur=14;this._impDateFmt='auto';this._impSnapWork=false;if(this.$.imp_opts_wrap)this.$.imp_opts_wrap.classList.add('hidden');if(this.$.imp_source_wrap)this.$.imp_source_wrap.classList.add('hidden');if(this.$.imp_file_name)this.$.imp_file_name.textContent='No file selected';if(this.$.imp_file_input)this.$.imp_file_input.value='';if(this.$.imp_map_area)this.$.imp_map_area.classList.add('hidden');if(this.$.imp_status_area)this.$.imp_status_area.classList.add('hidden');if(this.$.imp_perfect_match)this.$.imp_perfect_match.classList.add('hidden');if(this.$.imp_preview_wrap){this.$.imp_preview_wrap.classList.add('hidden');this.$.imp_preview_wrap.innerHTML=''}if(this.$.imp_overload_area){this.$.imp_overload_area.classList.add('hidden');this.$.imp_overload_area.innerHTML=''}if(this.$.imp_status)this.$.imp_status.textContent='';if(this.$.btn_imp_do)this.$.btn_imp_do.classList.add('hidden');if(this.$.imp_adv_toggle)this.$.imp_adv_toggle.classList.remove('open');if(this.$.imp_adv_body)this.$.imp_adv_body.classList.add('hidden');this.showModal('paste-modal');this.$.paste_ta.focus()},
+  showPaste(){this.$.paste_sw.innerHTML=this.proj.swimlanes.map(s=>`<option value="${s.id}">${U.esc(s.name)}</option>`).join('');this.$.paste_ta.value='';this.$.paste_prev.textContent='';this._impData=null;this._impMappings=[];this._impOverloads=[];this._impSelSrc=null;this._impStatusMap={};this._impPreset=null;this._impDetected=null;this._impDurMode='work';this._impDefDur=this._new()&&this.proj.scheduleAroundNonWorking?10:14;{const r=document.getElementById('imp-durmode-row');if(r)r.classList.toggle('hidden',this._new())}this._impDateFmt='auto';this._impSnapWork=false;if(this.$.imp_opts_wrap)this.$.imp_opts_wrap.classList.add('hidden');if(this.$.imp_source_wrap)this.$.imp_source_wrap.classList.add('hidden');if(this.$.imp_file_name)this.$.imp_file_name.textContent='No file selected';if(this.$.imp_file_input)this.$.imp_file_input.value='';if(this.$.imp_map_area)this.$.imp_map_area.classList.add('hidden');if(this.$.imp_status_area)this.$.imp_status_area.classList.add('hidden');if(this.$.imp_perfect_match)this.$.imp_perfect_match.classList.add('hidden');if(this.$.imp_preview_wrap){this.$.imp_preview_wrap.classList.add('hidden');this.$.imp_preview_wrap.innerHTML=''}if(this.$.imp_overload_area){this.$.imp_overload_area.classList.add('hidden');this.$.imp_overload_area.innerHTML=''}if(this.$.imp_status)this.$.imp_status.textContent='';if(this.$.btn_imp_do)this.$.btn_imp_do.classList.add('hidden');if(this.$.imp_adv_toggle)this.$.imp_adv_toggle.classList.remove('open');if(this.$.imp_adv_body)this.$.imp_adv_body.classList.add('hidden');this.showModal('paste-modal');this.$.paste_ta.focus()},
   previewPaste(){const r=this.parsePaste(this.$.paste_ta.value);this.$.paste_prev.textContent=r.length?`Found ${r.length} items`:''},
   parsePaste(text){return text.trim().split('\n').filter(l=>l.trim()).map(line=>{const c=line.split('\t').map(s=>s.trim());if(c.length<2||!c[0])return null;if(c.length>=3){const d1=U.parseDate(c[1]),d2=U.parseDate(c[2]);if(d1&&d2)return{name:c[0],type:'task',startDate:U.iso(d1),endDate:U.iso(d2)};if(d1)return{name:c[0],type:'milestone',date:U.iso(d1)}}if(c.length>=2){const d=U.parseDate(c[1]);if(d)return{name:c[0],type:'milestone',date:U.iso(d)}}return null}).filter(Boolean)},
-  doPaste(){const rows=this.parsePaste(this.$.paste_ta.value);if(!rows.length){this.toast('No valid data','error');return}if(!this._checkLimit('items')){this._limitToast('items');return}this.snap();const tgt=this.$.paste_sw.value;rows.forEach((r,i)=>{const it={id:U.id(),type:r.type,name:r.name,swimlaneId:tgt,subSwimId:'',subRow:i%3,color:COLORS[i%COLORS.length],iconType:'triangle',labelPosition:'right',showDate:true,showDuration:false,showOwner:false,durationFmt:'days',showStartDate:false,showEndDate:false,textColor:'',edgeTextColor:'',dateFormat:'',deps:[],progress:0,pinned:false,hidden:false,duration:null,fontSize:0,owner:'',notes:'',status:'',statusDate:'',vLine:{enabled:false,style:'dashed',color:'#999999',direction:'both',extent:'swim'},links:[]};if(r.type==='milestone')it.date=r.date;else{it.startDate=r.startDate;it.endDate=r.endDate;it.durMode='cal';it.duration=U.days(r.startDate,r.endDate)+1}this.proj.items.push(it)});if(this.proj.autoRange)this.autoRange();document.getElementById('paste-modal').classList.add('hidden');this.sched();this.autoSave();this.toast(`Imported ${rows.length} items`)},
+  doPaste(){const rows=this.parsePaste(this.$.paste_ta.value);if(!rows.length){this.toast('No valid data','error');return}if(!this._checkLimit('items')){this._limitToast('items');return}this.snap();const tgt=this.$.paste_sw.value;rows.forEach((r,i)=>{const it={id:U.id(),type:r.type,name:r.name,swimlaneId:tgt,subSwimId:'',subRow:i%3,color:COLORS[i%COLORS.length],iconType:'triangle',labelPosition:'right',showDate:true,showDuration:false,showOwner:false,durationFmt:'days',showStartDate:false,showEndDate:false,textColor:'',edgeTextColor:'',dateFormat:'',deps:[],progress:0,pinned:this._startPinned(),hidden:false,duration:null,fontSize:0,owner:'',notes:'',status:'',statusDate:'',vLine:{enabled:false,style:'dashed',color:'#999999',direction:'both',extent:'swim'},links:[]};if(r.type==='milestone')it.date=r.date;else{it.startDate=r.startDate;it.endDate=r.endDate;it.durMode='cal';it.duration=U.days(r.startDate,r.endDate)+1}this.proj.items.push(it)});if(this.proj.autoRange)this.autoRange();document.getElementById('paste-modal').classList.add('hidden');this.sched();this.autoSave();this.toast(`Imported ${rows.length} items`)},
 
   /* ===== ADVANCED IMPORT (F35) ===== */
   _IMP_TGT_FIELDS:['Name','Owner','Type','Start','End','Duration','Swimlane','SubSwim','Row','Predecessors','Status','StatusDate','Progress','Notes','Color','Pinned','Hidden','LabelPos','FontSize','TextColor','DateFormat','ShowDate'],
@@ -4584,15 +4839,16 @@ const App={
     }
     return null;
   },
+  /* A length in days, from what other tools write: "5", "5d", "5 days?", "2w", "1.5 wks", "4 hrs", "1 mon", "3d 4h", "5ed", "PT40H0M0S". 0 is a milestone; part of a day counts as a day. null: not a length. */
   parseDuration(str){
-    if(!str||!str.trim())return null;const s=str.trim().toLowerCase();
-    const iso=s.match(/^pt(\d+)h/i);if(iso)return Math.round(parseInt(iso[1])/8);
-    const wk=s.match(/^(\d+)\s*w(?:eeks?)?$/);if(wk)return parseInt(wk[1])*5;
-    const dy=s.match(/^(\d+)\s*d(?:ays?)?$/);if(dy)return parseInt(dy[1]);
-    const hr=s.match(/^(\d+)\s*h(?:ours?)?$/);if(hr)return Math.round(parseInt(hr[1])/8);
-    const ed=s.match(/^(\d+)\s*edays?$/i);if(ed)return parseInt(ed[1]);
-    const num=s.match(/^(\d+)$/);if(num)return parseInt(num[1]);
-    return null;
+    const s=String(str==null?'':str).trim().toLowerCase().replace(/\s*\?$/,'').replace(/,(?=\d{3}\b)/g,'').replace(',','.');if(!s)return null;
+    const iso=s.match(/^p(?:([\d.]+)d)?(?:t(?:([\d.]+)h)?(?:([\d.]+)m)?(?:[\d.]+s)?)?$/);
+    const whole=d=>d<=0?0:Math.max(1,Math.ceil(d-0.001));
+    if(iso)return whole(+(iso[1]||0)+(+(iso[2]||0)+(iso[3]||0)/60)/8);
+    let d=0,rest=s;const re=/^(\d+(?:\.\d+)?|\.\d+)\s*(e?)(months?|mons?|mo|weeks?|wks?|w|days?|dys?|d|hours?|hrs?|h|minutes?|mins?|m)?\s*/;
+    while(rest){const m=rest.match(re);if(!m||!m[3]&&(m[2]||rest!==s||m[0].length!==rest.length))return null;
+      const u=m[3]||'d';d+=m[1]*(u[0]==='w'?5:u[0]==='d'?1:u[0]==='h'?1/8:u.startsWith('mo')?20:1/480);rest=rest.slice(m[0].length)}
+    return whole(d);
   },
   _impParseDate(s){
     if(!s)return null;s=s.trim();
@@ -4619,14 +4875,15 @@ const App={
         rows=[jr.headers,...jr.rows];
       }else if(ext==='xml'){
         const det=this.detectSourceTool(file.name,[],text);
-        if(det.tool==='msproject'){this.toast('MS Project XML import coming soon. Export as CSV first.','info');return}
-        this.toast('Unsupported XML format','error');return;
+        if(det.tool==='msproject'){this.toast('Microsoft Project .xml files can\'t be imported. In Project, save the plan as CSV and import that.','info',6000);return}
+        this.toast('This file type can\'t be imported. Save it as CSV first.','error');return;
       }else if(ext==='tsv')rows=this.parseTSV(text);
       else if(ext==='csv')rows=this.parseCSV(text);
       else{const l1=text.split('\n')[0]||'';rows=(l1.split('\t').length>l1.split(',').length)?this.parseTSV(text):this.parseCSV(text)}
       if(!rows.length||rows.length<2){this.toast('File has no data rows','error');return}
-      const headers=rows[0],data=rows.slice(1).filter(r=>r.some(c=>c));
-      this._impData={headers,rows:data};
+      const headers=rows[0],keep=rows.slice(1).map((r,i)=>[r,i+1]).filter(([r])=>r.some(c=>c)),data=keep.map(k=>k[0]);
+      this._impData={headers,rows:data,nums:keep.map(k=>k[1])};
+      this._impDurMode='work';
       /* Auto-detect source tool and set preset */
       const det=this.detectSourceTool(file.name,headers,text);
       this._impDetected=det;
@@ -4702,7 +4959,7 @@ const App={
     return mappings;
   },
   _checkTLSReimport(mappings,headers){
-    return headers.length>0&&mappings.length===headers.length;
+    return headers.length>0&&mappings.length===headers.filter(h=>!/^(predecessor names|url links)$/i.test(String(h).trim())).length;
   },
   /* Click-to-Link Mapping GUI */
   renderMappingGUI(){
@@ -5023,13 +5280,32 @@ const App={
     return mapped;
   },
   /* Predecessor Parsing */
-  parsePredString(predStr){
+  /* "3", "3FS+2d", "3SS +1 wk", "3FS-50%". Lag comes back in days, or as a share of the earlier task (pct). bad (optional) collects what could not be read. */
+  parsePredString(predStr,bad){
     if(!predStr)return[];
-    return predStr.split(/[,;]/).map(s=>s.trim()).filter(Boolean).map(part=>{
-      const m=part.match(/^(\d+)\s*(FS|SS|FF|SF)?\s*([+-]\s*\d+)?\s*d?\s*$/i);
-      if(!m)return null;
-      return{rowNum:+m[1],type:m[2]?m[2].toUpperCase():'FS',lag:m[3]?parseInt(m[3].replace(/\s/g,''),10):0};
+    return String(predStr).split(/[,;]/).map(s=>s.trim()).filter(Boolean).map(part=>{
+      const m=part.match(/^(\d+)\s*(FS|SS|FF|SF)?\s*(?:([+-])\s*(.+))?$/i),l=m&&this._parseLag(m[3],m[4]);
+      if(!l){if(bad)bad.push(part);return null}
+      return{rowNum:+m[1],type:m[2]?m[2].toUpperCase():'FS',...l};
     }).filter(Boolean);
+  },
+  _parseLag(sign,txt){
+    if(!sign)return{lag:0};const k=sign==='-'?-1:1,p=txt.match(/^(\d+(?:\.\d+)?)\s*e?%$/);if(p)return{lag:0,pct:k*p[1]};
+    if(/^\d+(?:\.\d+)?$/.test(txt.trim()))return{lag:k*Math.round(+txt)};
+    const e=/^[\d.]+\s*e(d|day)/i.test(txt),d=this.parseDuration(txt);if(d==null)return null;
+    return e?{lag:k*d,cal:true}:{lag:k*d};
+  },
+  /* A cell that names its predecessors: "Build (SS+2d), Test". names: lower-case name → row. The longest name that fits wins, so commas inside a name are fine. */
+  parsePredNames(str,names,bad){
+    const out=[];let s=String(str).trim();const list=[...names.keys()].sort((a,b)=>b.length-a.length);
+    while(s){
+      const low=s.toLowerCase();let hit=null;
+      for(const n of list)if(low.startsWith(n)){const m=s.slice(n.length).match(/^\s*(?:\(\s*(FS|SS|FF|SF)?\s*(?:([+-])\s*([^)]+))?\s*\))?\s*(?:[,;]\s*|$)/i);if(m){hit=[n,m];break}}
+      if(!hit){const i=s.search(/[,;]/),w=(i<0?s:s.slice(0,i)).trim();if(w&&bad)bad.push(w);s=i<0?'':s.slice(i+1).trim();continue}
+      const[n,m]=hit,l=this._parseLag(m[2],m[3]);if(l)out.push({rowNum:names.get(n),type:m[1]?m[1].toUpperCase():'FS',...l});else if(bad)bad.push(n);
+      s=s.slice(n.length+m[0].length).trim();
+    }
+    return out;
   },
   /* Main Import Execution */
   doAdvancedImport(){
@@ -5037,17 +5313,17 @@ const App={
     if(!this._checkLimit('items')){this._limitToast('items');return}
     const mapped=this._buildMappedRows();if(!mapped.length){this.toast('No data rows to import','error');return}
     this.snap();
-    const tgtSl=this.$.paste_sw.value;let createdSl=0,createdStatus=0,skippedCircular=0;
+    const tgtSl=this.$.paste_sw.value;let createdSl=0,createdStatus=0,skippedCircular=0;const badLinks=[],isNew=this._new(),around=this.proj.scheduleAroundNonWorking,held=[];
     const newItems=mapped.map((row,i)=>{
       const it={id:U.id(),type:'milestone',name:row.Name||'Item '+(i+1),swimlaneId:tgtSl,subSwimId:'',subRow:i%3,
         color:COLORS[i%COLORS.length],iconType:'triangle',labelPosition:'right',showDate:true,showDuration:false,
         showOwner:false,durationFmt:'days',showStartDate:false,showEndDate:false,textColor:'',edgeTextColor:'',
-        dateFormat:'',deps:[],progress:0,pinned:false,hidden:false,duration:null,fontSize:0,owner:'',notes:'',durMode:this._impDurMode};
+        dateFormat:'',deps:[],progress:0,pinned:this._startPinned(),hidden:false,duration:null,fontSize:0,owner:'',notes:'',durMode:isNew?'work':this._impDurMode};
       if(row.Owner)it.owner=row.Owner;
       if(row.Notes)it.notes=row.Notes;
       if(row.Color&&/^#[0-9a-f]{3,8}$/i.test(row.Color))it.color=row.Color;
       if(row.Progress)it.progress=Math.max(0,Math.min(100,parseInt(row.Progress,10)||0));
-      if(row.Pinned)it.pinned=/^(y|yes|true|1)$/i.test(row.Pinned);
+      if(row.Pinned)it.pinned=/^(y|yes|true|1)$/i.test(row.Pinned)||isNew&&!this._checkTier('auto_scheduling');
       if(row.Hidden)it.hidden=/^(y|yes|true|1)$/i.test(row.Hidden);
       if(row.LabelPos)it.labelPosition=row.LabelPos;
       if(row.FontSize)it.fontSize=parseInt(row.FontSize,10)||0;
@@ -5072,29 +5348,23 @@ const App={
       /* Dates & type inference */
       const startD=row.Start?this._impParseDate(row.Start):null;
       const endD=row.End?this._impParseDate(row.End):null;
-      let explicitType=row.Type?row.Type.toLowerCase().trim():'';
+      const explicitType=row.Type?row.Type.toLowerCase().trim():'',len=this.parseDuration(row.Duration);
+      const S=startD?U.iso(startD):'',E=endD?U.iso(endD):'';
       if(explicitType==='task'||explicitType==='milestone')it.type=explicitType;
-      else if(startD&&endD){
-        /* Same start/end → milestone. Duration=1 with same dates → milestone. */
-        const sameDate=U.iso(startD)===U.iso(endD);
-        const dur1=row.Duration&&parseInt(row.Duration,10)===1;
-        it.type=(sameDate||(dur1&&sameDate))?'milestone':'task';
-      }else if(startD)it.type='milestone';
+      else it.type=len===0?'milestone':len>0||S&&E?'task':'milestone'; // a length of 0 is a milestone; a start and an end are a task, also on one day
       if(it.type==='task'){
-        it.startDate=startD?U.iso(startD):U.iso(new Date());
-        if(this._impSnapWork)it.startDate=this._skipNonWorking(it.startDate);
-        it.endDate=endD?U.iso(endD):null;
-        const isWork=this._impDurMode==='work';
-        if(row.Duration&&!it.endDate){
-          it.duration=this.parseDuration(row.Duration)||this._impDefDur;
-          it.endDate=isWork?this._addWorkingDays(it.startDate,it.duration):U.iso(U.addDays(it.startDate,it.duration-1));
-        }else if(it.endDate){
-          it.duration=isWork?this._countWorkingDays(it.startDate,it.endDate):(U.days(it.startDate,it.endDate)+1);
-        }else{
-          it.duration=this._impDefDur;it.endDate=isWork?this._addWorkingDays(it.startDate,it.duration):U.iso(U.addDays(it.startDate,this._impDefDur-1));
-        }
+        const n=len||this._impDefDur,snapS=d=>this._impSnapWork?this._skipNonWorking(d):d;
+        if(E){
+          it.endDate=E;
+          it.startDate=snapS(S||(len?(it.durMode==='work'?this._subtractWorkingDays(U.addDays(E,1),len):U.addDays(E,1-len)):E));
+          if(it.endDate<it.startDate)it.endDate=it.startDate;
+          const cal=U.days(it.startDate,it.endDate)+1,wk=Math.max(1,this._countWorkingDays(it.startDate,U.addDays(it.endDate,1)));
+          /* the file says how it counts: a length that fits the dates only one way settles it */
+          if(!isNew&&around&&len&&cal!==wk)it.durMode=len===wk?'work':len===cal?'cal':it.durMode;
+          it.duration=it.durMode==='work'?wk:cal;
+        }else{it.startDate=snapS(S||U.iso(new Date()));it.duration=n;it.endDate=this._calcEndDate(it)}
       }else{
-        it.date=startD?U.iso(startD):endD?U.iso(endD):U.iso(new Date());
+        it.date=S||E||U.iso(new Date());
         if(this._impSnapWork)it.date=this._skipNonWorking(it.date);
       }
       /* Default label positions for import (unless CSV explicitly mapped LabelPos) */
@@ -5118,17 +5388,25 @@ const App={
     /* Pass 2: Resolve predecessors */
     const predField=this._impMappings.find(m=>m.tgtField==='Predecessors');
     if(predField){
-      const predOfs=(this._impPreset&&this._IMP_PRESETS[this._impPreset]&&this._IMP_PRESETS[this._impPreset].quirks.predOffByOne)?-1:0;
+      const nums=this._impData.nums||mapped.map((r,i)=>i+1),rowAt=new Map(nums.map((n,i)=>[n,i])),names=new Map();
+      mapped.forEach((r,i)=>{const n=(r.Name||'').toLowerCase().trim();if(n&&!names.has(n))names.set(n,nums[i])});
+      /* A sheet that counts its header as row 1 never points at row 1 */
+      const off=this._impPreset&&this._IMP_PRESETS[this._impPreset]&&this._IMP_PRESETS[this._impPreset].quirks.predOffByOne;
+      const hdr=off&&!mapped.some(r=>/(^|[,;])\s*1(?!\d)/.test(r.Predecessors||''))?-1:0;
       mapped.forEach((row,i)=>{
         if(!row.Predecessors)return;
-        const preds=this.parsePredString(row.Predecessors);
+        const bad=[];let preds=this.parsePredString(row.Predecessors,bad),ofs=hdr;
+        if(bad.length){const b2=[],byName=this.parsePredNames(row.Predecessors,names,b2);if(byName.length>preds.length){preds=byName;ofs=0;bad.length=0;bad.push(...b2)}}
+        bad.forEach(b=>badLinks.push(b));
         preds.forEach(p=>{
-          const adjRow=p.rowNum+predOfs;
-          if(adjRow<1||adjRow>newItems.length)return;
-          if(adjRow-1===i)return;
-          const predId=newItems[adjRow-1].id;
-          if(wouldCreateCycle(newItems[i].id,predId)){skippedCircular++;return}
-          newItems[i].deps.push({id:predId,type:p.type,lag:p.lag});
+          const at=rowAt.get(p.rowNum+ofs);
+          if(at==null||at===i){badLinks.push(String(p.rowNum));return}
+          const pred=newItems[at],pid=pred.id;let lag=p.lag;
+          if(wouldCreateCycle(newItems[i].id,pid)){skippedCircular++;return}
+          if(newItems[i].deps.some(d=>d.id===pid))return;
+          if(p.pct)lag=Math.sign(p.pct)*Math.round((pred.duration||0)*Math.abs(p.pct)/100);
+          if(p.cal&&around&&(isNew||newItems[i].durMode==='work'))lag=Math.round(lag*5/7);
+          newItems[i].deps.push({id:pid,type:p.type,lag});
         });
       });
     }
@@ -5138,6 +5416,8 @@ const App={
     /* Pass 3: Finalize */
     this._cleanProj(newItems);
     newItems.forEach(it=>this.proj.items.push(it));
+    /* The dates in the file count: an item on Auto that sits later than its links ask for starts no earlier than that */
+    if(isNew){newItems.forEach(it=>{if(this._follows(it)){it.noEarlier=it.type==='task'?it.startDate:it.date;held.push(it)}});this._dropIdle(held)}
     if(this.proj.autoSortSwimlanes)this._sortSwimlanesGravity();
     if(this.proj.autoRange)this.autoRange();
     document.getElementById('paste-modal').classList.add('hidden');
@@ -5146,6 +5426,7 @@ const App={
     if(createdSl)msg+=`, created ${createdSl} swimlane${createdSl!==1?'s':''}`;
     if(createdStatus)msg+=`, created ${createdStatus} status${createdStatus!==1?'es':''}`;
     if(skippedCircular)msg+=`, skipped ${skippedCircular} circular dep${skippedCircular!==1?'s':''}`;
+    if(badLinks.length){msg+=`. ${badLinks.length} link${badLinks.length!==1?'s':''} could not be read: ${badLinks.slice(0,3).join(', ')}${badLinks.length>3?'…':''}`;this.toast(msg,'warn',9000);return}
     this.toast(msg);
   },
 
@@ -5544,7 +5825,7 @@ const App={
     if(hasMilestones)h+=`<div class="pr"><label>Icon</label><div class="icon-grid">${ICONS.map(ic=>`<button class="ic-btn" data-ic="${ic.id}" title="${ic.l}"><svg width="14" height="14" viewBox="0 0 24 24" fill="${first.color}"><path d="${ic.p}"/></svg></button>`).join('')}</div></div>`;
     h+=`<div class="pr"><label><input type="checkbox" id="bp-hidden" ${items.every(i=>i.hidden)?'checked':''}> Hidden</label></div>
       <div class="pr"><label><input type="checkbox" id="bp-pin" ${items.every(i=>i.pinned)?'checked':''}> 📌 Pin Date</label>
-        <div style="font-size:9.5px;color:var(--tx3);margin-top:2px;line-height:1.4">Pinned items are protected from Propagate and auto-scheduling.</div></div>
+        <div style="font-size:9.5px;color:var(--tx3);margin-top:2px;line-height:1.4">${this._new()?'Pinned holds its date. Without it, an item is on Auto and follows its links.':'Pinned items are protected from Propagate and auto-scheduling.'}</div></div>
       <div class="pr"><label>Status</label><select id="bp-status"><option value="_keep">(Keep current)</option>${(this.proj.statusDefs||[]).map(sd=>`<option value="${sd.id}">${sd.id==='blank'?'(None)':(sd.emoji?U.esc(sd.emoji)+' ':'')+U.esc(sd.name)}</option>`).join('')}</select></div></div>`;
 
     h+=`<div class="ps"><div class="ps-t">Date Display</div>
@@ -5566,7 +5847,7 @@ const App={
     if(q('bp-etc')){q('bp-etc').oninput=function(){up(i=>{if(i.type==='task')i.edgeTextColor=this.value})};this.$.panel_body.querySelectorAll('[data-f="etc"]').forEach(s=>{s.onclick=()=>{const c=s.dataset.c;q('bp-etc').value=c;up(i=>{if(i.type==='task')i.edgeTextColor=c})}})}
     q('bp-fs').onchange=function(){up(i=>i.fontSize=+this.value)};
     q('bp-hidden').onchange=function(){up(i=>i.hidden=this.checked)};
-    q('bp-pin').onchange=function(){up(i=>i.pinned=this.checked)};
+    q('bp-pin').onchange=function(){App.snap();if(!App._setPin(App.sel.map(id=>App.gi(id)).filter(Boolean),this.checked))this.checked=true;App.sched();App.autoSave()};
     if(q('bp-status'))q('bp-status').onchange=function(){if(this.value==='_keep')return;const v=this.value;up(i=>{i.status=(v==='blank'?'':v);i.statusDate=i.status?U.iso(new Date()):''})};
     q('bp-df').onchange=function(){up(i=>i.dateFormat=this.value)};
     q('bp-owner').onchange=function(){if(this.value)up(i=>i.owner=this.value)};
@@ -5607,22 +5888,24 @@ const App={
       <div class="pr"><label>Notes</label><textarea id="pp-notes" rows="2" placeholder="Notes…">${U.esc(it.notes||'')}</textarea></div>
       <div class="pr"><label>Swimlane</label><select id="pp-sl">${p.swimlanes.map(s=>`<option value="${s.id}" ${s.id===it.swimlaneId?'selected':''}>${U.esc(s.name)}</option>`).join('')}</select></div>`;
     if(subSws.length)h+=`<div class="pr"><label>Sub-Swimlane</label><select id="pp-ssw"><option value="">(none)</option>${subSws.map(ss=>`<option value="${ss.id}" ${ss.id===it.subSwimId?'selected':''}>${U.esc(ss.name)}</option>`).join('')}</select></div>`;
+    const isNew=this._new(),how=isNew?`<div class="pr"><label>Dates</label><select id="pp-sched"><option value="auto" ${it.pinned?'':'selected'}>📐 Auto: follows its links</option><option value="pin" ${it.pinned?'selected':''}>📌 Pinned: holds its date</option></select></div>${this._follows(it)?`<div class="pr"><label>No earlier than</label><input type="date" id="pp-noearl" value="${it.noEarlier||''}"></div>`:''}
+        <div class="pr"><div class="pp-hint">${it.pinned?'It stays here when what it follows moves, and turns red if a link says it should start later.':it.deps?.length?'It moves when what it follows moves. Drag it later, or set a day here, to start no earlier than that.':'It stays where you put it until you link it to something.'}</div></div>`:'';
     if(it.type==='milestone'){
-      const isCalc=p.schedulingMode==='scheduled'&&it.deps?.length&&!it.pinned;
-      h+=`<div class="pr"><label>Date${isCalc?' <span style="font-size:9px;color:var(--tx3)">(auto)</span>':''}</label><input type="date" id="pp-date" value="${it.date||''}" ${isCalc?'readonly style="opacity:.6;background:var(--bg2)"':''}></div>`;
+      const isCalc=this._follows(it);
+      h+=how+`<div class="pr"><label>Date${isCalc?' <span style="font-size:9px;color:var(--tx3)">(auto)</span>':''}</label><input type="date" id="pp-date" value="${it.date||''}" ${isCalc?'readonly style="opacity:.6;background:var(--bg2)"':''}></div>`;
     }else{
-      const isCalc=p.schedulingMode==='scheduled'&&it.deps?.length&&!it.pinned;
-      h+=`<div class="ps-t" style="margin-top:8px">Timing${isCalc?' — <span style="font-size:9px;color:var(--tx3);font-weight:400">📐 auto-scheduled</span>':''}</div>
+      const isCalc=this._follows(it);
+      h+=`<div class="ps-t" style="margin-top:8px">Timing${isCalc&&!isNew?' — <span style="font-size:9px;color:var(--tx3);font-weight:400">📐 auto-scheduled</span>':''}</div>${how}
         <div class="pr"><label>Start${isCalc?' <span style="font-size:9px;color:var(--tx3)">(auto)</span>':''}</label><input type="date" id="pp-start" value="${it.startDate||''}" ${isCalc?'readonly style="opacity:.6;background:var(--bg2)"':''}></div>
         <div class="pr"><label>End${isCalc?' <span style="font-size:9px;color:var(--tx3)">(auto)</span>':''}</label><input type="date" id="pp-end" value="${it.endDate||''}" ${isCalc?'readonly style="opacity:.6;background:var(--bg2)"':''}></div>
-        <div class="dur-row"><div class="pr"><label>Duration</label><input type="number" id="pp-dur" value="${it.duration||''}" min="1"></div>
-        <div class="pr" style="max-width:80px"><label>Mode</label><select id="pp-durmode"><option value="cal" ${(it.durMode||'cal')==='cal'?'selected':''}>Cal</option><option value="work" ${(it.durMode||'cal')==='work'?'selected':''}>Work</option></select></div>
-        <div class="pr" id="pp-caldays-wrap" style="max-width:70px;${(it.durMode||'cal')==='work'&&it.startDate&&it.endDate?'':'display:none'}"><label style="color:var(--tx3)">Cal</label><input type="text" id="pp-caldays" value="${it.startDate&&it.endDate?(U.days(it.startDate,it.endDate)+1)+'d':''}" readonly style="opacity:.6;background:var(--bg2);font-size:10px;text-align:center;border:1px solid var(--brd);border-radius:3px;padding:3px;width:40px"></div></div>
+        <div class="dur-row"><div class="pr"><label>${isNew&&p.scheduleAroundNonWorking?'Working days':'Duration'}</label><input type="number" id="pp-dur" value="${it.duration||''}" min="1"></div>
+        <div class="pr${isNew?' hidden':''}" style="max-width:80px"><label>Mode</label><select id="pp-durmode"><option value="cal" ${(it.durMode||'cal')==='cal'?'selected':''}>Cal</option><option value="work" ${(it.durMode||'cal')==='work'?'selected':''}>Work</option></select></div>
+        <div class="pr${isNew?' hidden':''}" id="pp-caldays-wrap" style="max-width:70px;${(it.durMode||'cal')==='work'&&it.startDate&&it.endDate?'':'display:none'}"><label style="color:var(--tx3)">Cal</label><input type="text" id="pp-caldays" value="${it.startDate&&it.endDate?(U.days(it.startDate,it.endDate)+1)+'d':''}" readonly style="opacity:.6;background:var(--bg2);font-size:10px;text-align:center;border:1px solid var(--brd);border-radius:3px;padding:3px;width:40px"></div></div>
         <div class="pr"><label>Progress %</label><div style="display:flex;align-items:center;gap:6px"><input type="range" id="pp-prog" value="${it.progress||0}" min="0" max="100" style="flex:1"><span id="pp-pv" style="font-size:10px;color:var(--tx3);min-width:28px">${it.progress||0}%</span></div></div>`;
     }
     h+=`<div class="pr"><label>Row</label><input type="number" id="pp-row" value="${it.subRow||0}" min="0" max="10"></div>
-      <div class="pr"><label><input type="checkbox" id="pp-pin" ${it.pinned?'checked':''}> 📌 Pin Date</label>
-        <div style="font-size:9.5px;color:var(--tx3);margin-top:2px;line-height:1.4">${p.schedulingMode==='scheduled'?'Pinned items keep their manual date and are not moved by the scheduling engine. Unpin to let dependencies control this date.':'Pinned items are skipped when using <em>Propagate to Successors</em>. Pin important milestones or approved dates to protect them from being moved.'}</div></div>
+      ${isNew?'':`<div class="pr"><label><input type="checkbox" id="pp-pin" ${it.pinned?'checked':''}> 📌 Pin Date</label>
+        <div style="font-size:9.5px;color:var(--tx3);margin-top:2px;line-height:1.4">${p.schedulingMode==='scheduled'?'Pinned items keep their manual date and are not moved by the scheduling engine. Unpin to let dependencies control this date.':'Pinned items are skipped when using <em>Propagate to Successors</em>. Pin important milestones or approved dates to protect them from being moved.'}</div></div>`}
       <div class="pr"><label><input type="checkbox" id="pp-hidden" ${it.hidden?'checked':''}> Hidden</label></div></div>`;
 
     h+=`<div class="ps"><div class="ps-t">Appearance</div>
@@ -5647,11 +5930,11 @@ const App={
     if(!cd.length&&!hasSuccs)h+=`<div style="font-size:9.5px;color:var(--tx3);margin-bottom:6px;line-height:1.4">No dependencies yet. Add a predecessor below, or multi-select items on the timeline (Ctrl+click) and right-click → <em>Link Dependency</em>.</div>`;
     if(cd.length){
       h+=`<div class="pr"><label>Predecessors</label><div class="dep-list">${cd.map((d,di)=>{const dep=this.gi(this.depId(d));if(!dep)return'';const type=this.depType(d),lag=this.depLag(d);return`<div class="dep-chip"><span class="dep-chip-name">${U.esc(dep.name)}</span><select class="dep-chip-type" data-di="${di}" title="Dependency type: FS (Finish?Start), SS (Start?Start), FF (Finish?Finish), SF (Start?Finish)"><option value="FS" ${type==='FS'?'selected':''}>FS</option><option value="SS" ${type==='SS'?'selected':''}>SS</option><option value="FF" ${type==='FF'?'selected':''}>FF</option><option value="SF" ${type==='SF'?'selected':''}>SF</option></select><input type="number" class="dep-chip-lag" data-di="${di}" value="${lag}" title="Lag in days: positive = gap, negative = overlap" style="width:54px"><button class="dep-chip-x" data-di="${di}" title="Remove">&times;</button></div>`}).join('')}</div></div>`;
-      h+=`<div style="font-size:9.5px;color:var(--tx3);margin:-4px 0 6px 0;line-height:1.4">Use the <strong>dropdown</strong> to set link type (FS/SS/FF/SF). Edit the number for lag (+days gap, −days overlap). ${p.schedulingMode==='scheduled'?'Dates update automatically from these links.':'Right-click → <em>Propagate</em> to push date changes through the chain.'}</div>`;
+      h+=`<div style="font-size:9.5px;color:var(--tx3);margin:-4px 0 6px 0;line-height:1.4">Use the <strong>dropdown</strong> to set link type (FS/SS/FF/SF). Edit the number for lag (+days gap, −days overlap). ${isNew?(it.pinned?'This item is pinned: links only warn, in red.':'Dates update automatically from these links.'):p.schedulingMode==='scheduled'?'Dates update automatically from these links.':'Right-click → <em>Propagate</em> to push date changes through the chain.'}</div>`;
     }
-    if(hasSuccs&&!cd.length)h+=`<div style="font-size:9.5px;color:var(--tx3);margin-bottom:6px;line-height:1.4">This item is a predecessor to other items. ${p.schedulingMode==='scheduled'?'Moving it will automatically shift its successors.':'Use <em>Propagate to Successors</em> (right-click) to push date changes downstream.'}</div>`;
+    if(hasSuccs&&!cd.length)h+=`<div style="font-size:9.5px;color:var(--tx3);margin-bottom:6px;line-height:1.4">This item is a predecessor to other items. ${isNew?'Those on Auto move with it. Pinned ones stay.':p.schedulingMode==='scheduled'?'Moving it will automatically shift its successors.':'Use <em>Propagate to Successors</em> (right-click) to push date changes downstream.'}</div>`;
     h+=`<div class="pr"><label>Add Predecessor</label><select id="pp-add-d" title="Select an item that must finish (or start) before this one"><option value="">— Select —</option>${p.items.filter(i=>i.id!==it.id&&!cdIds.includes(i.id)).map(i=>`<option value="${i.id}">${U.esc(i.name)}</option>`).join('')}</select></div>`;
-    if(hasSuccs&&p.schedulingMode!=='scheduled')h+=`<div class="pr"><button id="pp-propagate" class="pab" style="width:100%;margin-top:4px;background:var(--acc);color:#fff;border:none;padding:6px 10px;border-radius:4px;cursor:pointer;font-weight:600;font-size:11px">🔀 Propagate to Successors</button></div>`;
+    if(hasSuccs&&(isNew?this._pinnedLate(it.id):p.schedulingMode!=='scheduled'))h+=`<div class="pr"><button id="pp-propagate" class="pab" style="width:100%;margin-top:4px;background:var(--acc);color:#fff;border:none;padding:6px 10px;border-radius:4px;cursor:pointer;font-weight:600;font-size:11px">🔀 ${isNew?'Move pinned items to fit links':'Propagate to Successors'}</button></div>`;
     h+=`</div>`;
 
     const vl=it.vLine||{enabled:false,style:'dashed',color:'#999999',direction:'both',extent:'swim'};
@@ -5752,7 +6035,9 @@ const App={
       q('pp-prog')?.addEventListener('input',function(){it.progress=+this.value;q('pp-pv').textContent=this.value+'%';App.sched();App.autoSave()});
     }
     q('pp-row').onchange=function(){up(()=>it.subRow=+this.value)};
-    q('pp-pin').onchange=function(){up(()=>it.pinned=this.checked)};
+    if(q('pp-pin'))q('pp-pin').onchange=function(){up(()=>it.pinned=this.checked)};
+    if(q('pp-sched'))q('pp-sched').onchange=function(){up(()=>App._setPin([it],this.value==='pin'));App.runSchedule();App.renderPanel(it)};
+    if(q('pp-noearl'))q('pp-noearl').onchange=function(){up(()=>{const d=this.value;delete it.noEarlier;if(d){it.noEarlier=d;App._dropIdle([it]);if(!it.noEarlier)App.toast('Its links already start it on that day or later')}});App.runSchedule();App.renderPanel(it)};
     q('pp-hidden').onchange=function(){up(()=>{it.hidden=this.checked;if(App.proj.hideMode)App._hintHidePill()})};
     q('pp-clr').oninput=function(){it.color=this.value;App.sched();App.autoSave()};
     q('pp-tc').oninput=function(){it.textColor=this.value;App.sched();App.autoSave()};
@@ -6005,7 +6290,7 @@ const App={
         if(!hasDeps&&!hasSuccs)continue;
         const ix=it.type==='task'?this.dXEnd(it.endDate,tl):this.dXMid(it.date,tl);if(ix===null)continue;
         const f=it._float;
-        const clr=f===0?'#e5534b':'#888';const fw=f===0?'700':'600';
+        const hot=f===0||f<0&&this._new(),clr=hot?'#e5534b':'#888',fw=hot?'700':'600';
         overlayH+=`<div style="position:absolute;left:${ix+(it.type==='task'?2:10)}px;top:${iy+g.bar+1}px;font-size:8px;font-family:monospace;color:${clr};font-weight:${fw};pointer-events:none;z-index:4;white-space:nowrap">${f}d</div>`;
       }
     }
@@ -6124,7 +6409,7 @@ const App={
       if(it.showStartDate)h+=`<div class="tl-edge-label tl-edge-left" style="color:${etc};font-size:${Math.max(8,fs-1)}px">${U.esc(U.fmt(it.startDate,fmt))}</div>`;
       if(it.showEndDate)h+=`<div class="tl-edge-label tl-edge-right" style="color:${etc};font-size:${Math.max(8,fs-1)}px">${U.esc(U.fmt(it.endDate,fmt))}</div>`;
     }else{const ic=ICONS.find(i=>i.id===it.iconType)||ICONS[0];h+=`<div class="tl-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="${renderColor}" stroke="${renderColor}" stroke-width="0.5"><path d="${ic.p}"/></svg></div>`}
-    if(it.pinned){const pf=this._pinFlashIds&&this._pinFlashIds.has(it.id)?' pin-flash':'';h+=`<div class="tl-pin-badge${pf}">📌</div>`}
+    if(it.pinned&&this._showPins()){const pf=this._pinFlashIds&&this._pinFlashIds.has(it.id)?' pin-flash':'';h+=`<div class="tl-pin-badge${this._new()?' pin-mix':''}${pf}">📌</div>`}
     /* URL link badge (editor only — NOT in export) */
     if(it.links&&it.links.length){const lkLeft=(sd&&sdShow&&sdPos==='bottom-left')?-16:-4;h+=`<div class="tl-link-badge" style="left:${lkLeft}px">🌐</div>`}
     /* Status badge (non-inline positions only) */
@@ -6216,8 +6501,20 @@ const App={
     return d;
   },
 
+  _lagMode(it){return it.type==='task'&&!this._new()?(it.durMode||'cal'):'work'},
+  /* Does this item start too early for this link? The line is then red and dashed, on screen and in exports. */
+  _linkLate(it,pred,dtype,lag,net){
+    if(!pred)return false;
+    if(net){const r=net.get(it.id);return!!r&&r.late&&r.by.get(pred.id)>r.max}
+    let violated=false,req=null;const iStart=it.type==='task'?it.startDate:it.date,idm=this._lagMode(it);
+    if(dtype==='FS'){const pEnd=this._depEnd(pred);if(pEnd)req=this._addLagWorkingDays(pEnd,lag,idm)}
+    else if(dtype==='SS'){const pStart=pred.type==='task'?pred.startDate:pred.date;if(pStart)req=this._addLagWorkingDays(pStart,lag,idm)}
+    else if(dtype==='FF'){const pEnd=this._depEnd(pred);const iEnd=this._depEnd(it);if(pEnd&&iEnd&&iEnd<this._addLagWorkingDays(pEnd,lag,idm))violated=true}
+    else if(dtype==='SF'){const pStart=pred.type==='task'?pred.startDate:pred.date;const iEnd=this._depEnd(it);if(pStart&&iEnd&&iEnd<this._addLagWorkingDays(pStart,lag,idm))violated=true}
+    return violated||!!(req&&iStart&&iStart<req)
+  },
   rDeps(tl){const svg=document.getElementById('dep-svg');if(!svg)return;const body=this.$.tl_body,bR=body.getBoundingClientRect();const L=[];
-    const filter=this.proj.depFilter||'all';
+    const filter=this.proj.depFilter||'all',net=this._new()?this._net():null;
     for(const it of this.proj.items){if(!it.deps?.length)continue;
       for(const d of it.deps){const did=this.depId(d),lag=this.depLag(d),dtype=this.depType(d);
         const pred=this.gi(did);if(!pred)continue;
@@ -6232,14 +6529,7 @@ const App={
         else if(dtype==='SF'){sx=sr.left-bR.left;sy=sr.top+sr.height/2-bR.top;tx=tr.right-bR.left;ty=tr.top+tr.height/2-bR.top}
         else{sx=sr.right-bR.left;sy=sr.top+sr.height/2-bR.top;tx=tr.left-bR.left;ty=tr.top+tr.height/2-bR.top}
         // Check if this link is violated
-        let violated=false;const iStart=it.type==='task'?it.startDate:it.date;
-        const idm=it.type==='task'?(it.durMode||'cal'):'work';
-        if(pred){let req=null;
-          if(dtype==='FS'){const pEnd=this._depEnd(pred);if(pEnd)req=this._addLagWorkingDays(pEnd,lag,idm)}
-          else if(dtype==='SS'){const pStart=pred.type==='task'?pred.startDate:pred.date;if(pStart)req=this._addLagWorkingDays(pStart,lag,idm)}
-          else if(dtype==='FF'){const pEnd=this._depEnd(pred);const iEnd=this._depEnd(it);if(pEnd&&iEnd&&iEnd<this._addLagWorkingDays(pEnd,lag,idm))violated=true}
-          else if(dtype==='SF'){const pStart=pred.type==='task'?pred.startDate:pred.date;const iEnd=this._depEnd(it);if(pStart&&iEnd&&iEnd<this._addLagWorkingDays(pStart,lag,idm))violated=true}
-          if(req&&iStart&&iStart<req)violated=true}
+        const idm=this._lagMode(it),violated=this._linkLate(it,pred,dtype,lag,net);
         const clr=violated?'#d4726a':it.color;const dash=violated?' stroke-dasharray="4,3"':'';const opa=violated?'0.7':'0.4';
         let pd,a,lgx,lgy;
         if((this.proj.depLineStyle||'curved')==='stepped'){const rt=this._depRoute(sx,sy,tx,ty,dtype,{srcMs:pred.type==='milestone',tgtMs:it.type==='milestone'});pd=rt.d;a=rt.a;lgx=rt.lx;lgy=rt.ly}
@@ -6501,7 +6791,8 @@ const App={
       // Revert all CSS-only expansions on drop — sched()+renderTL() will rebuild at correct heights
       _cssRevertAll();_activeExpandId='';
       if(this.proj.autoRange)this.autoRange();
-      if(this.proj.schedulingMode==='scheduled'){
+      if(this._new()){if(dragItems.some(d=>parseFloat(d.el.style.left)!==d.oL)&&!this.proj.lockH)this._follow(dragItems.map(d=>d.id))}
+      else if(this.proj.schedulingMode==='scheduled'){
         const pinnedIds=[],snapped=[];
         dragItems.forEach(d=>{
           if(!d.item.deps?.length||d.item.pinned)return;
@@ -6546,12 +6837,15 @@ const App={
     const tl=this.met(),sx=e.clientX,oS=it.startDate,oE=it.endDate,oDur=it.duration;const isWork=this.proj.scheduleAroundNonWorking&&(it.durMode||'cal')==='work';
     const oCalDur=U.days(oS,oE)+1;const oWorkDur=isWork?this._countWorkingDays(oS,U.addDays(oE,1)):oCalDur;
     this.snap();
+    const oNE=it.noEarlier,lk=side==='left'&&this._new()&&this._follows(it)?this._net().get(iid)?.link:null;
     let tipEl=null,stripEl=null,prevHdrStart=-1,prevHdrEnd=-1;
     // Orphan cleanup
     document.querySelectorAll('.drag-delta-tip,.drag-date-strip').forEach(el=>el.remove());
     const mv=ev=>{const dx=ev.clientX-sx,dayD=Math.round((dx/tl.tw)*U.days(tl.start,tl.end));
-      if(side==='left'){it.startDate=U.addDays(oS,dayD);if(U.days(it.startDate,it.endDate)<0)it.startDate=it.endDate}
-      else{it.endDate=U.addDays(oE,dayD);if(U.days(it.startDate,it.endDate)<0)it.endDate=it.startDate}
+      /* always from the dates it had: in between, an Auto item is put back at its links */
+      if(side==='left'){it.startDate=U.addDays(oS,dayD);it.endDate=oE;if(U.days(it.startDate,it.endDate)<0)it.startDate=it.endDate;
+        if(lk){if(it.startDate>lk)it.noEarlier=it.startDate;else{it.startDate=lk<oE?lk:oE;delete it.noEarlier}}}
+      else{if(it.startDate!==oS)it.startDate=oS;it.endDate=U.addDays(oE,dayD);if(U.days(it.startDate,it.endDate)<0)it.endDate=it.startDate}
       it.duration=Math.max(1,isWork?this._countWorkingDays(it.startDate,U.addDays(it.endDate,1)):(U.days(it.startDate,it.endDate)+1));
       // --- Resize date feedback (mirrors startDrag pattern) ---
       // Delta badge at cursor
@@ -6570,8 +6864,8 @@ const App={
     const _cleanFeedback=()=>{this._resizeHdr=null;if(tipEl){tipEl.remove();tipEl=null}if(stripEl){stripEl.remove();stripEl=null}
       const hdrRows=this.$.tl_hdr.querySelectorAll('.th-row');const lastRow=hdrRows[hdrRows.length-1];
       if(lastRow){for(const c of lastRow.children)c.classList.remove('drag-target')}prevHdrStart=prevHdrEnd=-1};
-    const up=()=>{document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);document.removeEventListener('keydown',esc);_cleanFeedback();if(this.proj.autoRange)this.autoRange();this.sched();this.autoSave();this.refreshPanel()};
-    const esc=ev2=>{if(ev2.key==='Escape'){ev2.preventDefault();it.startDate=oS;it.endDate=oE;it.duration=oDur;document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);document.removeEventListener('keydown',esc);_cleanFeedback();if(this.undoStack.length)this.undoStack.pop();this.sched();this.refreshPanel()}};
+    const up=()=>{document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);document.removeEventListener('keydown',esc);_cleanFeedback();if(this.proj.autoRange)this.autoRange();if(lk&&it.noEarlier){this._dropIdle([it]);if(it.noEarlier)this.toast('Starts no earlier than '+U.fmt(it.noEarlier,'MMM D')+', and still follows its links')}this.sched();this.autoSave();this.refreshPanel()};
+    const esc=ev2=>{if(ev2.key==='Escape'){ev2.preventDefault();it.startDate=oS;it.endDate=oE;it.duration=oDur;if(oNE)it.noEarlier=oNE;else delete it.noEarlier;document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);document.removeEventListener('keydown',esc);_cleanFeedback();if(this.undoStack.length)this.undoStack.pop();this.sched();this.refreshPanel()}};
     document.addEventListener('mousemove',mv);document.addEventListener('mouseup',up);document.addEventListener('keydown',esc)},
 
   /* Lane/sub resize. Heights are per-density (g.hKey): dragging writes only the
@@ -6782,7 +7076,7 @@ const App={
         }
       }yO+=h}
     /* Dependency arrows */
-    if(p.showDeps){const depFilt=p.depFilter||'all';
+    if(p.showDeps){const depFilt=p.depFilter||'all',net=this._new()?this._net():null;
       for(const it of p.items){if(!it.deps?.length)continue;
         if(p.hideMode&&it.hidden)continue;
         const tPos=svgItemXMap.get(it.id);if(!tPos)continue;
@@ -6797,14 +7091,7 @@ const App={
           else if(dtype==='SF'){sx=sPos.left;sy=sPos.midY;tx=tPos.right;ty=tPos.midY}
           else{sx=sPos.right;sy=sPos.midY;tx=tPos.left;ty=tPos.midY}
           /* Violation detection — same logic as rDeps */
-          let violated=false;const iStart=it.type==='task'?it.startDate:it.date;const pred=this.gi(did);
-          const idm=it.type==='task'?(it.durMode||'cal'):'work';
-          if(pred){let req=null;
-            if(dtype==='FS'){const pEnd=this._depEnd(pred);if(pEnd)req=this._addLagWorkingDays(pEnd,lag,idm)}
-            else if(dtype==='SS'){const pStart=pred.type==='task'?pred.startDate:pred.date;if(pStart)req=this._addLagWorkingDays(pStart,lag,idm)}
-            else if(dtype==='FF'){const pEnd=this._depEnd(pred);const iEnd=this._depEnd(it);if(pEnd&&iEnd&&iEnd<this._addLagWorkingDays(pEnd,lag,idm))violated=true}
-            else if(dtype==='SF'){const pStart=pred.type==='task'?pred.startDate:pred.date;const iEnd=this._depEnd(it);if(pStart&&iEnd&&iEnd<this._addLagWorkingDays(pStart,lag,idm))violated=true}
-            if(req&&iStart&&iStart<req)violated=true}
+          const pred=this.gi(did),idm=this._lagMode(it),violated=this._linkLate(it,pred,dtype,lag,net);
           const clr=violated?'#d4726a':it.color;const dash=violated?' stroke-dasharray="4,3"':'';const opa=violated?'0.7':'0.4';
           let pd,a,lgx,lgy;
           if((p.depLineStyle||'curved')==='stepped'){const rt=this._depRoute(sx,sy,tx,ty,dtype,{srcMs:pred&&pred.type==='milestone',tgtMs:it.type==='milestone'});pd=rt.d;a=rt.a;lgx=rt.lx;lgy=rt.ly}
@@ -6855,7 +7142,7 @@ const App={
         if(!hasDeps&&!hasSuccs)continue;
         const ix=it.type==='task'?this.dXEnd(it.endDate,tl):this.dXMid(it.date,tl);if(ix===null)continue;
         const fl=it._float;
-        const clr=fl===0?'#e5534b':'#888';const fw=fl===0?'700':'600';
+        const hot=fl===0||fl<0&&this._new(),clr=hot?'#e5534b':'#888',fw=hot?'700':'600';
         svg+=`<text x="${lw+ix-vpX+(it.type==='task'?2:10)}" y="${iy+g.bar+10}" fill="${clr}" font-size="8" font-weight="${fw}" font-family="monospace">${fl}d</text>`
       }
     }
@@ -6962,7 +7249,7 @@ const App={
       for(const it of slItems){
         const sel=this.sel.includes(it.id),dc=(it.deps||[]).length;
         const isM=this._searchMatches.includes(it.id),isC=this._searchMatches[this._searchIdx]===it.id;
-        const isCalc=p.schedulingMode==='scheduled'&&dc>0&&!it.pinned;
+        const isCalc=this._follows(it);
         const cLC=isCalc?'field-locked':'';
         rows.push(`<tr class="${sel?'selected':''}${isM?' search-match':''}${isC?' search-cur':''}" data-iid="${it.id}" data-ctx="dt-row">
           <td><input type="checkbox" class="dt-cb" ${sel?'checked':''} data-id="${it.id}"></td>
@@ -7042,11 +7329,11 @@ const App={
         if(this.sel.length===1){const it=this.gi(this.sel[0]);if(it)this.openPanel(it)}else if(this.sel.length>1)this.openBulkPanel();
         this.sched();return
       }
-      if(t.classList.contains('dt-pin')){const it=this.gi(t.dataset.id);if(it){this.snap();it.pinned=t.checked;this.sched();this.autoSave()}return}
+      if(t.classList.contains('dt-pin')){const it=this.gi(t.dataset.id);if(it){this.snap();if(!this._setPin([it],t.checked))t.checked=true;this.sched();this.autoSave()}return}
       if(t.classList.contains('dt-hid')){const it=this.gi(t.dataset.id);if(it){this.snap();it.hidden=t.checked;this.sched();this.autoSave()}return}
       if(!id||!f)return;const it=this.gi(id);if(!it)return;const val=t.type==='number'?+t.value:t.value;
       this.snap();
-      if(f==='type'){it.type=val;if(val==='task'&&!it.startDate){it.startDate=it.date;it.duration=14;it.durMode='cal';it.endDate=this._calcEndDate(it)}else if(val==='milestone'&&!it.date)it.date=it.startDate}
+      if(f==='type'){it.type=val;if(val==='task'&&!it.startDate){it.startDate=it.date;this._newDur(it)}else if(val==='milestone'&&!it.date)it.date=it.startDate}
       else if(f==='startDate'){
         if(it.type==='milestone')it.date=val;
         else{
@@ -7177,7 +7464,7 @@ const App={
         h+=`<div class="ctx-item" data-dta="unpin-all">Unpin ${n} selected items</div>`;
         h+=`<div class="ctx-item" data-dta="toggle-pin">Toggle pin for ${n} selected</div>`;
       }else{
-        h+=`<div class="ctx-item" data-dta="toggle-pin">${it.pinned?'✓ ':''}📌 Pin Date</div>`;
+        h+=`<div class="ctx-item" data-dta="toggle-pin">${this._new()?(it.pinned?'📐 Set to Auto (follow links)':'📌 Pin to its date'):(it.pinned?'✓ ':'')+'📌 Pin Date'}</div>`;
       }
     }
     // Hidden
@@ -7196,13 +7483,13 @@ const App={
       h+=`<div class="ctx-item${it.type==='milestone'?' ctx-active':''}" data-dta="set-type" data-v="milestone">Milestone</div>`;
       h+=`<div class="ctx-item${it.type==='task'?' ctx-active':''}" data-dta="set-type" data-v="task">Task</div>`;
       h+=`<div class="ctx-sep"></div>`;
-      h+=`<div class="ctx-hint">Milestone→Task adds 14-day duration</div>`;
+      h+=`<div class="ctx-hint">Milestone→Task adds ${this._new()&&this.proj.scheduleAroundNonWorking?'10 working days':'14-day duration'}</div>`;
       h+=`<div class="ctx-hint">Task→Milestone keeps start date only</div>`;
     }
     // Universal footer (always)
     if(!['pinned','hidden'].includes(colKey)){
       h+=`<div class="ctx-sep"></div>`;
-      h+=`<div class="ctx-item" data-dta="toggle-pin">${it.pinned?'✓ ':''}📌 Pin Date</div>`;
+      h+=`<div class="ctx-item" data-dta="toggle-pin">${this._new()?(it.pinned?'📐 Set to Auto (follow links)':'📌 Pin to its date'):(it.pinned?'✓ ':'')+'📌 Pin Date'}</div>`;
     }
     h+=`<div class="ctx-item" data-dta="del">Delete</div>`;
     menu.innerHTML=h;
@@ -7280,14 +7567,14 @@ const App={
       items.forEach(i=>{
         if(i.type===v)return;
         i.type=v;
-        if(v==='task'&&!i.startDate){i.startDate=i.date;i.duration=14;i.durMode='cal';i.endDate=this._calcEndDate(i)}
+        if(v==='task'&&!i.startDate){i.startDate=i.date;this._newDur(i)}
         else if(v==='milestone'&&!i.date)i.date=i.startDate;
       });
       this.sched();this.autoSave();this.refreshPanel();this.toast(`Type set for ${items.length} item${items.length===1?'':'s'}`);
     }
-    else if(action==='pin-all'){this.snap();items.forEach(i=>{i.pinned=true});this.sched();this.autoSave();this.refreshPanel();this.toast(`Pinned ${items.length} items`)}
-    else if(action==='unpin-all'){this.snap();items.forEach(i=>{i.pinned=false});this.sched();this.autoSave();this.refreshPanel();this.toast(`Unpinned ${items.length} items`)}
-    else if(action==='toggle-pin'){this.snap();items.forEach(i=>{i.pinned=!i.pinned});this.sched();this.autoSave();this.refreshPanel();this.toast('Toggled pin')}
+    else if(action==='pin-all'){this.snap();this._setPin(items,true);this.sched();this.autoSave();this.refreshPanel();this.toast(`Pinned ${items.length} items`)}
+    else if(action==='unpin-all'){this.snap();if(!this._setPin(items,false))return;this.sched();this.autoSave();this.refreshPanel();this.toast(`Unpinned ${items.length} items`)}
+    else if(action==='toggle-pin'){this.snap();const up=items.filter(i=>i.pinned),dn=items.filter(i=>!i.pinned);if(!this._setPin(up,false))return;this._setPin(dn,true);this.sched();this.autoSave();this.refreshPanel();this.toast('Toggled pin')}
     else if(action==='hide-all'){this.snap();items.forEach(i=>{i.hidden=true});this.sched();this.autoSave();this.refreshPanel();this.toast(`Hidden ${items.length} items`);if(this.proj.hideMode)this._hintHidePill()}
     else if(action==='show-all'){this.snap();items.forEach(i=>{i.hidden=false});this.sched();this.autoSave();this.refreshPanel();this.toast(`Shown ${items.length} items`);if(this.proj.hideMode)this._hintHidePill()}
     else if(action==='toggle-hidden'){this.snap();items.forEach(i=>{i.hidden=!i.hidden});this.sched();this.autoSave();this.refreshPanel();this.toast('Toggled visibility');if(this.proj.hideMode)this._hintHidePill()}
@@ -7377,16 +7664,17 @@ const App={
 
   exportDataCSV(){
     if(!this._checkTier('csv_export')){this._gateToast('CSV Export');return}
-    const p=this.proj,rows=[['Name','Owner','Type','Start','End','Duration','Swimlane','Row','Color','Progress','Pinned','Hidden','Notes','Predecessors','Status','StatusDate','URL Links']];
+    const p=this.proj,rows=[['Name','Owner','Type','Start','End','Duration','Swimlane','Row','Color','Progress','Pinned','Hidden','Notes','Predecessors','Predecessor Names','Status','StatusDate','URL Links']];
+    const at=new Map();for(const sl of p.swimlanes)for(const it of p.items)if(it.swimlaneId===sl.id)at.set(it.id,at.size+1);
     for(const sl of p.swimlanes){for(const it of p.items.filter(i=>i.swimlaneId===sl.id)){
-      const sd=this._getStatusDef(it.status);rows.push([it.name,it.owner||'',it.type,it.type==='milestone'?it.date:it.startDate,it.endDate||'',it.duration||'',sl.name,it.subRow||0,it.color,it.progress||0,it.pinned?'Y':'N',it.hidden?'Y':'N',it.notes||'',this._fmtPreds(it),sd?sd.name:'',it.statusDate||'',(it.links||[]).map(lk=>lk.url).join('; ')])}}
+      const sd=this._getStatusDef(it.status);rows.push([it.name,it.owner||'',it.type,it.type==='milestone'?it.date:it.startDate,it.endDate||'',it.duration||'',sl.name,it.subRow||0,it.color,it.progress||0,it.pinned?'Y':'N',it.hidden?'Y':'N',it.notes||'',this._fmtPredRows(it,at),this._fmtPreds(it),sd?sd.name:'',it.statusDate||'',(it.links||[]).map(lk=>lk.url).join('; ')])}}
     const csv=rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
     const b=new Blob([csv],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=(this.proj.name||'timeline')+'.csv';a.click();URL.revokeObjectURL(a.href);this.toast('CSV exported!')
   },
 
   _deSelectedCols:null,
   showDataExport(){
-    const allCols=['Name','Owner','Type','Start','End','Duration','Swimlane','SubSwim','Row','Color','Progress','Pinned','Hidden','Notes','Predecessors','Status','StatusDate','LabelPos','FontSize','TextColor','DateFormat','ShowDate','URL Links'];
+    const allCols=['Name','Owner','Type','Start','End','Duration','Swimlane','SubSwim','Row','Color','Progress','Pinned','Hidden','Notes','Predecessors','Predecessor Names','Status','StatusDate','LabelPos','FontSize','TextColor','DateFormat','ShowDate','URL Links'];
     this._deSelectedCols=new Set(allCols);
     const cc=document.getElementById('de-custom-cols');
     cc.innerHTML=allCols.map(c=>`<label class="apply-chk" style="min-width:120px"><input type="checkbox" checked data-dc="${c}"> ${c}</label>`).join('');
@@ -7398,9 +7686,10 @@ const App={
   doDataExport(target){
     if(!this._checkTier('csv_export')){this._gateToast('CSV Export');return}
     const p=this.proj,mode=document.getElementById('de-mode').value;
-    const allCols=['Name','Owner','Type','Start','End','Duration','Swimlane','SubSwim','Row','Color','Progress','Pinned','Hidden','Notes','Predecessors','Status','StatusDate','LabelPos','FontSize','TextColor','DateFormat','ShowDate','URL Links'];
+    const allCols=['Name','Owner','Type','Start','End','Duration','Swimlane','SubSwim','Row','Color','Progress','Pinned','Hidden','Notes','Predecessors','Predecessor Names','Status','StatusDate','LabelPos','FontSize','TextColor','DateFormat','ShowDate','URL Links'];
     const cols=mode==='all'?allCols:[...this._deSelectedCols];
-    const getVal=(it,col)=>{const sl=this.gs(it.swimlaneId);switch(col){case'Name':return it.name;case'Owner':return it.owner||'';case'Type':return it.type;case'Start':return it.type==='milestone'?it.date:it.startDate;case'End':return it.endDate||'';case'Duration':return it.duration||'';case'Swimlane':return sl?.name||'';case'SubSwim':const ss=sl?.subSwimlanes?.find(s=>s.id===it.subSwimId);return ss?.name||'';case'Row':return it.subRow||0;case'Color':return it.color;case'Progress':return it.progress||0;case'Pinned':return it.pinned?'Y':'N';case'Hidden':return it.hidden?'Y':'N';case'Notes':return it.notes||'';case'Predecessors':return this._fmtPreds(it);case'Status':const sd=this._getStatusDef(it.status);return sd?sd.name:'';case'StatusDate':return it.statusDate||'';case'LabelPos':return it.labelPosition;case'FontSize':return it.fontSize||0;case'TextColor':return it.textColor||'';case'DateFormat':return it.dateFormat||'';case'ShowDate':return it.showDate!==false?'Y':'N';case'URL Links':return(it.links||[]).map(lk=>lk.name?lk.name+': '+lk.url:lk.url).join('; ');default:return''}};
+    const at=new Map(p.items.map((it,i)=>[it.id,i+1]));
+    const getVal=(it,col)=>{const sl=this.gs(it.swimlaneId);switch(col){case'Name':return it.name;case'Owner':return it.owner||'';case'Type':return it.type;case'Start':return it.type==='milestone'?it.date:it.startDate;case'End':return it.endDate||'';case'Duration':return it.duration||'';case'Swimlane':return sl?.name||'';case'SubSwim':const ss=sl?.subSwimlanes?.find(s=>s.id===it.subSwimId);return ss?.name||'';case'Row':return it.subRow||0;case'Color':return it.color;case'Progress':return it.progress||0;case'Pinned':return it.pinned?'Y':'N';case'Hidden':return it.hidden?'Y':'N';case'Notes':return it.notes||'';case'Predecessors':return this._fmtPredRows(it,at);case'Predecessor Names':return this._fmtPreds(it);case'Status':const sd=this._getStatusDef(it.status);return sd?sd.name:'';case'StatusDate':return it.statusDate||'';case'LabelPos':return it.labelPosition;case'FontSize':return it.fontSize||0;case'TextColor':return it.textColor||'';case'DateFormat':return it.dateFormat||'';case'ShowDate':return it.showDate!==false?'Y':'N';case'URL Links':return(it.links||[]).map(lk=>lk.name?lk.name+': '+lk.url:lk.url).join('; ');default:return''}};
     const rows=[cols];p.items.forEach(it=>rows.push(cols.map(c=>getVal(it,c))));
     const csv=rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join('\t')).join('\n');
     document.getElementById('data-export-modal').classList.add('hidden');
@@ -7454,8 +7743,8 @@ const App={
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">3. Edit Properties</strong><p>Click any item to open the <strong>Properties Panel</strong>. Change dates, colors, icons, owner, notes, and more. Pin the panel 📌 to keep it open.</p></div>
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">4. Drag & Arrange</strong><p><strong>Drag items</strong> left/right to change dates, or up/down to move between rows and sub-swimlanes. A <strong>dashed ghost outline</strong> shows exactly where the item will snap to on the grid. While dragging, a <strong>delta badge</strong> follows your cursor showing how far you've moved (<code>+3d</code>, <code>+14d · 2w 0d</code>), the <strong>header highlights</strong> the target date columns, and a <strong>status strip</strong> at the bottom shows original and target dates.</p><p>Hold <strong>Shift</strong> while dragging to <strong>lock horizontal movement</strong> (move vertically only). Press <strong>Escape</strong> to <strong>cancel a drag</strong> and restore the original position. Use <strong>Ctrl+click</strong> to multi-select items, then drag them as a group. <strong>Arrow keys</strong> nudge selected items precisely; hold <strong>Ctrl</strong> for faster movement (7 days). The <strong>Lock</strong> toggle (Tools menu) prevents all item movement until unlocked.</p></div>
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">5. Task Timing</strong><p>Tasks have <strong>Start/End/Duration</strong>. Changing Start or End recalculates Duration; changing Duration updates End. Use <strong>📌 Pin Date</strong> to protect items from Propagate.</p></div>
-    <div style="margin-bottom:16px"><strong style="color:var(--acc)">6. Dependencies</strong><p><strong>Ctrl+click</strong> to multi-select, then right-click → <strong>Link Dependency</strong>. Each link has a <strong>type</strong> (FS, SS, FF, SF) and optional <strong>lag</strong> (days). Right-click → <strong>Propagate to Successors</strong> to push date changes downstream. Violated links show as dashed red arrows. Enable <strong>Critical Path</strong> to highlight zero-float items. Use <strong>View → Show Float</strong> to see scheduling flexibility.</p></div>
-    <div style="margin-bottom:16px"><strong style="color:var(--acc)">7. Scheduling Mode</strong><p>Open <strong>Settings → Scheduling</strong> to switch between <strong>Manual</strong> (default — you control dates, Propagate on demand) and <strong>Auto-Scheduled</strong> (dates auto-calculate from dependencies). In Auto mode, successor dates are calculated fields shown in blue. <strong>📌 Pin Date</strong> overrides auto-scheduling for individual items. A preview shows what will change before switching modes.</p></div>
+    <div style="margin-bottom:16px"><strong style="color:var(--acc)">6. Dependencies</strong><p><strong>Ctrl+click</strong> to multi-select, then right-click → <strong>Link Dependency</strong>. Each link has a <strong>type</strong> (FS, SS, FF, SF) and optional <strong>lag</strong> (days). Items on Auto follow by themselves. For pinned ones, right-click what comes before → <strong>Move pinned items after this to fit links</strong> (<strong>Propagate to Successors</strong> in older timelines). Violated links show as dashed red arrows. Enable <strong>Critical Path</strong> to highlight zero-float items. Use <strong>View → Show Float</strong> to see scheduling flexibility.</p></div>
+    <div style="margin-bottom:16px"><strong style="color:var(--acc)">7. Auto and Pinned</strong><p>Every task and milestone is one of two. <strong>📐 Auto</strong> follows its links: move what comes before it, and it moves too. Drag it later and it starts no earlier than that day. <strong>📌 Pinned</strong> holds its date and turns red if a link says it should start later. Choose under <strong>Timing</strong> in the Properties Panel, or right-click. <strong>Tools → New items start as</strong> sets what new ones are. Lengths, lags and slack count working days, and a milestone takes no time.</p><p style="margin-top:6px">A timeline made before version 0.55 keeps its own date rules, with Manual and Auto-Scheduled for the whole timeline. <strong>Tools → Update Date Rules…</strong> shows what the current ones would change before anything does.</p></div>
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">8. Views</strong><p>Switch between <strong>Timeline</strong>, <strong>Data</strong> (spreadsheet with filters), and <strong>Split</strong> views. Use the <strong>Filter Bar</strong> to narrow items by name, owner, notes, or dates.</p></div>
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">9. Swimlanes</strong><p>Click <strong>+ Lane</strong> to add. <strong>Double-click</strong> a lane label to edit its name, color, and sub-swimlanes. <strong>Collapse</strong> lanes with the ▼ button. Minimized lanes show ▶ to expand and 👁 to hide. Drag the resize handle between lane labels and the timeline grid to adjust label column width.</p></div>
     <div style="margin-bottom:16px"><strong style="color:var(--acc)">10. Selection & Navigation</strong><p><strong>Ctrl+click</strong> for multi-select. <strong>Alt+drag</strong> or use <strong>Lasso Mode</strong> (toolbar) for area selection. <strong>Ctrl+A</strong> selects all items. <strong>Advanced Search</strong> with regex for complex queries.</p><p><strong>Pan Mode</strong> (Tools → ✋ Pan Mode) lets you click and drag to scroll the timeline in any direction — like the hand tool in Figma or Photoshop. You can also <strong>middle-mouse drag</strong> to pan at any time without toggling. Pan and Lasso modes are mutually exclusive. Press <strong>Escape</strong> to exit Pan Mode. Bind a key to <em>Toggle Pan Mode</em> in Settings → Shortcuts for quick access.</p></div>
@@ -7472,9 +7761,8 @@ const App={
     <li>Enable <strong>Weekend Shading</strong> and <strong>Holiday Shading</strong> in Settings to visualize non-working time. Import holidays by pasting from Excel (Name + Date columns).</li>
     <li>Use <strong>Fit to Content</strong> to auto-zoom to show all items</li>
     <li>Toggle <strong>Critical Path</strong> to highlight zero-float items in your dependency network</li>
-    <li>Use <strong>Propagate to Successors</strong> (right-click) to push date changes through the dependency chain</li>
     <li><strong>📌 Pin</strong> items to protect them from being moved by Propagate or auto-scheduling</li>
-    <li>Switch to <strong>Auto-Scheduled Mode</strong> in Settings → Scheduling to have dates auto-calculate from dependencies</li>
+    <li><strong>Tools → Set All to Auto…</strong> lets every item follow its links, and shows first which dates change</li>
     <li>Use <strong>View → Show Float</strong> to see each item's scheduling flexibility (0d = critical path)</li>
     <li>The <strong>Filter Bar</strong> in Data View lets you filter by name, owner, notes, and dates</li>
     <li>Use <strong>Advanced Search</strong> (🔎) with regex for powerful item finding</li>
@@ -7486,7 +7774,7 @@ const App={
     <h3 style="color:var(--tx1);margin:16px 0 12px;font-size:14px">⚠ Notes / Troubleshooting</h3>
     <ul style="padding-left:18px;margin:0">
     <li><strong>Items not scheduling correctly?</strong> Check the item's <strong>Work Type</strong> (Calendar vs. Working Days) in the Properties Panel. Calendar counts every day; Working Days skips weekends and holidays. Make sure the type matches your intent.</li>
-    <li><strong>Dates landing on weekends or holidays?</strong> Open <strong>Settings → Scheduling</strong> and check the <strong>"Schedule Around Non-Working Days"</strong> toggle. When enabled, tasks auto-adjust to avoid weekends and configured holidays.</li>
+    <li><strong>Dates landing on weekends or holidays?</strong> Open <strong>Settings → Scheduling</strong> and check <strong>Schedule around weekends &amp; holidays</strong>. Items on Auto then never start on a day off. Pinned ones stay where you put them.</li>
     <li><strong>Holidays not being respected?</strong> Each holiday has its own <strong>"Schedule Around"</strong> checkbox (Settings → Holidays). You can also toggle all holidays on/off collectively with the master switch. Make sure both the individual holiday and the global toggle are enabled.</li>
     <li><strong>Can't move or nudge items?</strong> The <strong>Lock</strong> toggle (Tools menu) prevents all item movement. Check the toolbar — if Lock is active, click it to unlock.</li>
     <li><strong>Missing items on the timeline?</strong> You may have <strong>Hide Mode</strong> enabled (eye icon in the toolbar). Hidden items are only visible when Hide Mode is off (shown at 30% opacity). Toggle Hide Mode to see everything.</li>
@@ -7524,6 +7812,7 @@ const App={
     this.sched();this.toast(this._critPath?'Critical path ON':'Critical path OFF')
   },
   getCriticalPath(){
+    if(this._new()){this.calculateFloat();const c=new Set(this.proj.items.filter(it=>it._float!=null&&it._float<=0).map(it=>it.id));return c.size?c:null}
     // Use float calculation for accurate critical path
     this.calculateFloat();
     const crit=new Set();
@@ -8008,7 +8297,7 @@ document.addEventListener('DOMContentLoaded',()=>App.init());
 const LiveLoader={
   /* The same in every file of FILES (tests/live/test_live_build.js checks). Change it whenever one of them changes: a page
      that was open during an update then asks for a reload instead of mixing old and new parts. */
-  BUILD:'2026-12-30c',
+  BUILD:'2026-12-30d',
   HOSTS_LIVE:['app.timelinestudio.io'],
   /* Work with an AI. Empty AI_HOSTS and push to take it out of the public app; live editing stays.
      (To stop only the connector, at once: variable PAUSED = 1 on the Worker timeline-studio-ai.) */

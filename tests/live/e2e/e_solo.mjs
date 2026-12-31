@@ -12,10 +12,19 @@ async function mk(port,init){const ctx=await b.newContext({viewport:{width:1500,
    addEventListener('DOMContentLoaded',()=>{if(typeof App==='undefined')return;App._LICENSING_ENABLED=false;window.showSaveFilePicker=undefined;window.confirm=()=>true});for(const k in init||{})if(localStorage.getItem(k)===null)localStorage.setItem(k,init[k])},[init]);
   const p=await ctx.newPage();p.errs=[];p.reqs=[];p.on('pageerror',e=>p.errs.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!/ERR_FAILED/.test(m.text()))p.errs.push(m.text())});p.on('request',r=>p.reqs.push(r.method()+' '+r.url().replace(/:\d+/,'')));p.on('websocket',w=>p.reqs.push('WS '+w.url()));await p.route(/fonts\./,r=>r.abort());await p.goto('http://localhost:'+port+'/');await wait(250);return p}
 /* _float is a scratch value recomputed on every draw; what the delayed autosave catches of it depends on timing, in the old version too */
-const norm=h=>h.replace(/\\*"_float\\*":(-?\d+|null),?/g,'').replace(/:820[45]/g,'').replace(/0\.(49\.2|50\.0)/g,'V');
-const snap=async(p,label)=>{await wait(p.big?900:150);return p.evaluate(()=>({proj:JSON.stringify(App.proj),tl:App.$.tl_body?.innerHTML||'',all:document.getElementById('app')?.innerHTML||document.body.innerHTML,ls:JSON.stringify(Object.keys(localStorage).sort().map(k=>[k,localStorage.getItem(k)])),undo:App.undoStack.length}))};
+const norm=h=>h.replace(/,\\*"_float\\*":(-?\d+|null)/g,'').replace(/:820[45]/g,'').replace(/0\.(49\.2|50\.0)/g,'V');
+/* 0.55.0: menus and windows that say which date rules a timeline uses. In an older timeline they are the only thing on the page that may differ */
+const RULES=()=>{const c=(document.getElementById('app')||document.body).cloneNode(true),q=s=>[...c.querySelectorAll(s)];
+  q('[data-rules="new"],#btn-all-auto,#btn-rules,#pill-rules,#rules-modal').forEach(e=>e.remove());q('#btn-rules-settings').forEach(e=>e.closest('div').remove());
+  q('[data-rules="old"]').forEach(e=>{e.removeAttribute('data-rules');if(e.tagName==='SPAN')e.replaceWith(...e.childNodes)});
+  q('#btn-propagate-sel,#btn-toggle-sched,#pill-auto').forEach(e=>{e.removeAttribute('data-tooltip')});q('#propagate-label').forEach(e=>e.replaceWith(...e.childNodes));q('#ctx-pin').forEach(e=>e.removeAttribute('id'));
+  q('#imp-file-input').forEach(e=>e.removeAttribute('accept'));q('#imp-durmode-row').forEach(e=>e.replaceWith(...e.childNodes));q('#imp-durmode').forEach(e=>{e.removeAttribute('style');e.nextElementSibling?.removeAttribute('style')});q('#sched-transition-modal .modal-body>p').forEach(e=>e.remove());
+  return c.innerHTML.replace('<!-- Update an older timeline to the current date rules -->','').replace(/\s+/g,' ').replace(/> </g,'><')};
+const snap=async(p,label)=>{await wait(p.big?900:600);const all=await p.evaluate(RULES);return{...await p.evaluate(()=>({proj:JSON.stringify(App.proj),tl:App.$.tl_body?.innerHTML||'',ls:JSON.stringify(Object.keys(localStorage).sort().map(k=>[k,localStorage.getItem(k)])),undo:App.undoStack.length})),all}};
 const cmp=(m,n,l)=>{for(const k of ['proj','tl','all','ls','undo']){let a=norm(String(m[k])),c=norm(String(n[k]));if(k==='all'){const hd=x=>x.replace(/<header id="toolbar">.*?<\/header>/s,'').replace(/\s*<!-- What is switched on or selected.*?(?=\s*<!-- Context Menu -->)/s,'');const cv=x=>x.replace(/<canvas id="pres-canvas"([^>]*)>/,(m,t)=>'<canvas '+t.match(/[\w-]+="[^"]*"/g).sort().join(' ')+'>');a=cv(hd(a));c=cv(hd(c))}if(k==='all')c=c.replace(/\s*<!-- AI and sharing:.*?<div class="toolbar-separator tg-sep"><\/div>/s,'').replace(/\s*<div class="save-dd-item(?: hidden)?" id="btn-share-live">.*?<\/div>/s,'').replace('<span>📄</span> Send a copy…','<span>🔗</span> Share via Link'),a=a.replace(/<h2>(?:Share|Send a copy).*?<\/h2>/,''),c=c.replace(/<h2>Send a copy<\/h2>/,'');const sh=/(share-proj-name"><\/strong>)[^<]*/;a=a.replace(sh,'$1');c=c.replace(sh,'$1');if(a!==c){let i=0;while(a[i]===c[i])i++;A(false,l+' '+k+' differs @'+i+'\n     M '+a.slice(Math.max(0,i-60),i+140)+'\n     B '+c.slice(Math.max(0,i-60),i+140))}else A(true)}};
 const dl=async(p,f)=>{const[d]=await Promise.all([p.waitForEvent('download',{timeout:8000}),p.evaluate(f)]);return fs.readFileSync(await d.path())};
+/* 0.55.0: Predecessors holds row numbers, and the names went to a column of their own beside it */
+const csvBefore=t=>{const rows=t.match(/(?:"(?:[^"]|"")*",?)+/g).map(r=>r.match(/"(?:[^"]|"")*"/g)),i=rows[0].indexOf('"Predecessor Names"');A(i>0,'csv has the names column');return rows.map((r,n)=>[...r.slice(0,i-1),n?r[i]:'"Predecessors"',...r.slice(i+1)].join(',')).join('\n')};
 const steps=[
  ['undo/redo',p=>p.evaluate(()=>{App.snap();App.proj.name='changed & <x>';if(App.proj.items[0])App.proj.items[0].name='zz';App.sched();App.undo();App.redo();App.undo()})],
  ['add items',p=>p.evaluate(()=>{App.addItem('task','2026-04-02');App.addItem('milestone','2026-05-02');App.sched()})],
@@ -29,10 +38,10 @@ const steps=[
 const only=process.argv[2];
 await Promise.all(Object.entries(P).filter(([n])=>!only||n===only).map(async([n,proj])=>{
   const init={tls3:pack(proj)};const[m,x]=await Promise.all([mk(PM,init),mk(PB,init)]);
-  m.big=x.big=n==='big';/* 300 items: let the delayed autosave finish */
+  m.big=x.big=n==='big';/* and 600 ms for the others: the autosave runs 400 ms after the last change */
   cmp(await snap(m),await snap(x),n+' load from browser storage');
   for(const[l,f]of steps){await f(m);await f(x);cmp(await snap(m),await snap(x),n+' '+l)}
-  for(const[l,f]of[['csv',()=>App.exportDataCSV()],['svg',()=>App.exportSVG()],['save file',()=>App.saveFile()]]){const[a,c]=[await dl(m,f),await dl(x,f)];const na=norm(a.toString('latin1')),nc=norm(c.toString('latin1'));A(na===nc,n+' export '+l+' '+a.length+' vs '+c.length);if(l==='save file'){fs.writeFileSync('/tmp/s_'+n+'.tlproj',c);A(!/ownerId|people|copiedAt/.test(nc),'no live fields in file')}}
+  for(const[l,f]of[['csv',()=>App.exportDataCSV()],['svg',()=>App.exportSVG()],['save file',()=>App.saveFile()]]){const[a,c]=[await dl(m,f),await dl(x,f)];let na=norm(a.toString('latin1')),nc=norm(c.toString('latin1'));if(l==='csv')nc=csvBefore(nc);A(na===nc,n+' export '+l+' '+a.length+' vs '+c.length);if(l==='save file'){fs.writeFileSync('/tmp/s_'+n+'.tlproj',c);A(!/ownerId|people|copiedAt/.test(nc),'no live fields in file')}}
   // files written by the new one open in the old one and the other way round
   const[m2,x2]=await Promise.all([mk(PM),mk(PB)]);await m2.setInputFiles('#file-input','/tmp/s_'+n+'.tlproj');await x2.setInputFiles('#file-input','/tmp/s_'+n+'.tlproj');await wait(400);cmp(await snap(m2),await snap(x2),n+' open file');
   A(await x2.evaluate(()=>App.proj.name)===(proj.name||'New Timeline'),n+' name after open: '+await x2.evaluate(()=>App.proj.name));

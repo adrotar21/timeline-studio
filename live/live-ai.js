@@ -242,7 +242,7 @@ const DO={
       for(const l of P.swimlanes){const e=v.slStates[l.id]={};if(hide.includes(l.id))e.c='collapsed';else if(shrink.includes(l.id))e.c='minimized';for(const x of l.subSwimlanes||[])if(shrink.includes(x.id))(e.subs||(e.subs={}))[x.id]='minimized'}}
   },
   item(c){
-    const s=c.set,P=App.proj,work=it=>P.scheduleAroundNonWorking&&(it.durMode||'cal')==='work';
+    const s=c.set,P=App.proj,isNew=App._new(),work=it=>P.scheduleAroundNonWorking&&(isNew||(it.durMode||'cal')==='work');
     const len=it=>{it.duration=Math.max(1,work(it)?App._countWorkingDays(it.startDate,U.addDays(it.endDate,1)):U.days(it.startDate,it.endDate)+1)};
     if(c.a==='del'){dropItems(new Set([c.id]));return}
     let it;
@@ -250,15 +250,16 @@ const DO={
       const from=s.startDate||s.date,to=s.endDate||s.date,far=U.addDays(to,21),near=U.addDays(from,-21);let row=0;
       const busy=r=>P.items.some(i=>i.swimlaneId===s.swimlaneId&&(i.subSwimId||'')===(s.subSwimId||'')&&(i.subRow||0)===r&&(i.startDate||i.date)<=far&&(i.endDate||i.date)>=near);
       while(row<30&&busy(row))row++;
-      it={id:c.id||U.id(),type:s.type,name:s.name,swimlaneId:s.swimlaneId,subSwimId:s.subSwimId||'',subRow:row,color:COLORS[P.items.length%COLORS.length],iconType:'triangle',labelPosition:'right',showDate:true,showDuration:false,showOwner:false,durationFmt:'days',showStartDate:false,showEndDate:false,textColor:'',edgeTextColor:'',dateFormat:'',deps:[],progress:0,pinned:false,hidden:false,duration:null,fontSize:0,owner:'',notes:'',status:'',statusDate:'',vLine:{enabled:false,style:'dashed',color:'#999999',direction:'both',extent:'swim'},links:[]};
-      if(s.type==='task'){it.startDate=s.startDate;it.endDate=s.endDate;it.durMode=s.durMode||'cal';len(it)}else it.date=s.date;
+      it={id:c.id||U.id(),type:s.type,name:s.name,swimlaneId:s.swimlaneId,subSwimId:s.subSwimId||'',subRow:row,color:COLORS[P.items.length%COLORS.length],iconType:'triangle',labelPosition:'right',showDate:true,showDuration:false,showOwner:false,durationFmt:'days',showStartDate:false,showEndDate:false,textColor:'',edgeTextColor:'',dateFormat:'',deps:[],progress:0,pinned:App._startPinned(),hidden:false,duration:null,fontSize:0,owner:'',notes:'',status:'',statusDate:'',vLine:{enabled:false,style:'dashed',color:'#999999',direction:'both',extent:'swim'},links:[]};
+      if(s.type==='task'){it.startDate=s.startDate;it.endDate=s.endDate;it.durMode=isNew?'work':s.durMode||'cal';len(it)}else it.date=s.date;
       P.items.push(it);
     }else{it=App.gi(c.id);if(!it)return}
     for(const k of['name','owner','progress','swimlaneId','subSwimId','notes'])if(s[k]!==undefined)it[k]=s[k];
     const subs=(App.gs(it.swimlaneId)||{}).subSwimlanes||[];if(it.subSwimId&&!subs.some(x=>x.id===it.subSwimId))it.subSwimId='';if(!it.subSwimId&&subs.length)it.subSwimId=subs[0].id;
     for(const f of A.LOOKS)if(s[f.k]!==undefined&&(!f.only||f.only===it.type)){
       if(f.k==='vLine')it.vLine={style:'dashed',color:'#999999',direction:'both',...(it.vLine||{}),enabled:!!s.vLine,extent:s.vLine||(it.vLine||{}).extent||'swim'};
-      else if(f.k==='durMode'){if(c.a==='edit'){it.durMode=s.durMode;it.endDate=App._calcEndDate(it)}}
+      else if(f.k==='durMode'){if(c.a==='edit'&&!isNew){it.durMode=s.durMode;it.endDate=App._calcEndDate(it)}}
+      else if(f.k==='pinned')App._setPin([it],s.pinned);
       else it[f.k]=s[f.k]}
     if(s.status!==undefined){it.status=s.status;it.statusDate=s.status?U.iso(new Date()):''}
     if(it.type==='task'){if(s.startDate||s.endDate){if(s.startDate)it.startDate=s.startDate;if(s.endDate)it.endDate=s.endDate;if(it.endDate<it.startDate)it.endDate=it.startDate;len(it)}}else if(s.date)it.date=s.date;
@@ -267,6 +268,8 @@ const DO={
     if(s.addLink&&(it.links||(it.links=[])).length<A.MAX.links&&!it.links.some(k=>k.url===s.addLink.url))it.links.push({...s.addLink});
     if(s.delDeps)it.deps=(it.deps||[]).filter(d=>!s.delDeps.includes(App.depId(d)));
     for(const d of s.addDeps||[])if(App.gi(d.id)&&!App.hasCycle(it.id,d.id)){const l=it.deps||(it.deps=[]),i=l.findIndex(x=>App.depId(x)===d.id);if(i>=0)l[i]={...d};else l.push({...d})}
+    /* a date it was given and an item that follows its links: it starts no earlier than that day */
+    if(s.startDate||s.endDate||s.date){if(!s.startDate&&s.endDate&&App._follows(it))it.startDate=App._net().get(it.id)?.a||it.startDate;App._follow([it.id],true)}
   },
 };
 function own(o,s,dry){if(s.owner===undefined||dry)return;if(s.owner)o.ownerId=H.personFor(s.owner);else delete o.ownerId}
@@ -294,7 +297,7 @@ function effects(list){
       if((o.subSwimId||'')!==(n.subSwimId||'')&&!(c&&(c.set.subSwimId!==undefined||c.set.swimlaneId)))r.sub.push({id,name:o.name,to:(subOf(n.subSwimId)||{x:{}}).x.name||''});
     }
     for(const c of list)if(!c.k&&c.a==='add'&&c.id){const n=now.get(c.id);if(n&&((n.startDate||n.date)!==(c.set.startDate||c.set.date)||(n.endDate||n.date)!==(c.set.endDate||c.set.date)))r.moved.push({id:c.id,name:n.name,self:true,s:n.startDate||n.date,e:n.endDate||n.date,from:c.set.startDate||c.set.date,to:c.set.endDate||c.set.date})}
-    if(App.proj.schedulingMode!=='scheduled')for(const id of App.getViolatedDepIds())if(!before.has(id)&&now.has(id))r.late.push({id,name:now.get(id).name});
+    if(!App._auto()||App._new())for(const id of App.getViolatedDepIds())if(!before.has(id)&&now.has(id))r.late.push({id,name:now.get(id).name});
     return r;
   }catch(e){return none}finally{App.proj=was}
 }
@@ -306,7 +309,7 @@ function effectSay(x){
   if(x.lost.length)r.push(['Also removes '+n1(x.lost.length,'item')+': '+cutList(x.lost,q)+'.',true]);
   if(x.cut.length)r.push([cutList(x.cut,q)+(x.cut.length===1?' loses':' lose')+' what '+(x.cut.length===1?'it comes':'they come')+' after.',true]);
   if(rest.length)r.push(['Also moves '+n1(rest.length,'item')+': '+cutList(rest,i=>q(i)+' ('+when(i)+')')+'.']);
-  for(const i of self.slice(0,5))r.push([(self.length>1||x.many?q(i):'It')+' would run '+(i.s===i.e?'on '+H.niceVal(i.s):H.niceVal(i.s)+' to '+H.niceVal(i.e))+', because of '+(App.proj.schedulingMode==='scheduled'||x.auto?'what it comes after':'how its days are counted')+'.']);
+  for(const i of self.slice(0,5))r.push([(self.length>1||x.many?q(i):'It')+' would run '+(i.s===i.e?'on '+H.niceVal(i.s):H.niceVal(i.s)+' to '+H.niceVal(i.e))+', because of '+(App._auto()||x.auto?'what it comes after':'how its days are counted')+'.']);
   if(x.sub.length)r.push([cutList(x.sub,q)+(x.sub.length===1?' goes':' go')+(x.sub[0].to?' into the sub-lane “'+x.sub[0].to+'”.':' into the lane itself.')]);
   if(x.late.length)r.push([cutList(x.late,q)+' would start too early: what '+(x.late.length===1?'it comes':'they come')+' after is not done by then.']);
   return r;
@@ -487,5 +490,5 @@ function take(t){
 }
 async function leave(rec){const v=await L.crypt.sealHist(te.encode(JSON.stringify(A.clean(rec))));L.model.doc.transact(()=>map.set('s'+Date.now().toString(36).padStart(9,'0')+C.LiveCrypto.token(4),v),'stamp')}
 
-window.TLSLiveAI={BUILD:'2026-12-30c',start,_t:{prompt,take,leave,accept,run,decide,check,effects,effectSay,rows,together,allow,takeBack,may:()=>may,sets:()=>sets,open:v=>{open=v;panel()}}};
+window.TLSLiveAI={BUILD:'2026-12-30d',start,_t:{prompt,take,leave,accept,run,decide,check,effects,effectSay,rows,together,allow,takeBack,may:()=>may,sets:()=>sets,open:v=>{open=v;panel()}}};
 })();
