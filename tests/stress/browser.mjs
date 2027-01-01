@@ -1,0 +1,3 @@
+import {chromium} from 'playwright-core';import C from '@sparticuz/chromium';
+export const launch=async()=>chromium.launch({executablePath:await C.executablePath(),args:[...C.args.filter(a=>!/single-process|no-zygote/.test(a)),'--no-sandbox'],headless:true});
+export const page=async(b,url,o={})=>{const c=await b.newContext({viewport:{width:1400,height:900},...o});await c.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/,r=>r.abort());const p=await c.newPage();p.errs=[];p.on('pageerror',e=>p.errs.push(String(e).slice(0,200)));await p.goto(url);await p.waitForFunction(()=>typeof App!=='undefined'&&App.proj&&App.$&&App.$.tl_body);return p};
