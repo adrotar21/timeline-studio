@@ -8,9 +8,9 @@ using System;using System.Runtime.InteropServices;using System.Collections.Gener
 public static class Win{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll")]static extern int GetClassName(IntPtr h,StringBuilder s,int n);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr h,StringBuilder s,int n);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);
 public static List<string> All(){var r=new List<string>();EnumWindows((h,l)=>{if(IsWindowVisible(h)){var c=new StringBuilder(200);var t=new StringBuilder(300);GetClassName(h,c,200);GetWindowText(h,t,300);r.Add(h.ToInt64()+"|"+c+"|"+t);}return true;},IntPtr.Zero);return r;}}
 '@
-$A=[System.Windows.Automation.AutomationElement];$T=[System.Windows.Automation.TreeScope]
+$AE=[System.Windows.Automation.AutomationElement];$TS=[System.Windows.Automation.TreeScope]
 function Cond($p,$v){New-Object System.Windows.Automation.PropertyCondition($p,$v)}
-function Dialogs{[Win]::All()|?{$_ -match '^\d+\|#32770\|'}|%{$A::FromHandle([IntPtr][int64]($_.Split('|')[0]))}}
+function Dialogs{[Win]::All()|?{$_ -match '^\d+\|#32770\|'}|%{$AE::FromHandle([IntPtr][int64]($_.Split('|')[0]))}}
 function Press($el){($el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()}
 switch($do){
   'windows'{[Win]::All()}
@@ -18,14 +18,14 @@ switch($do){
   'dialog'{
     for($i=0;$i -lt 60;$i++){
       foreach($d in @(Dialogs)){
-        $box=$null;foreach($id in '1001','1148'){$n=$d.FindAll($T::Descendants,(Cond $A::AutomationIdProperty $id));foreach($x in $n){if($x.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit){$box=$x}}}
+        $box=$null;foreach($id in '1001','1148'){$n=$d.FindAll($TS::Descendants,(Cond $AE::AutomationIdProperty $id));foreach($x in $n){if($x.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit){$box=$x}}}
         if(-not $box){continue}
-        if($b -eq 'cancel'){Press ($d.FindFirst($T::Descendants,(Cond $A::AutomationIdProperty '2')));'cancelled';exit}
+        if($b -eq 'cancel'){Press ($d.FindFirst($TS::Descendants,(Cond $AE::AutomationIdProperty '2')));'cancelled';exit}
         ($box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)).SetValue($a);Start-Sleep -Milliseconds 300
-        $ok=$d.FindAll($T::Descendants,(Cond $A::AutomationIdProperty '1'))|?{$_.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit}|select -First 1
+        $ok=$d.FindAll($TS::Descendants,(Cond $AE::AutomationIdProperty '1'))|?{$_.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit}|select -First 1
         Press $ok
         # "already exists, replace it?"
-        for($k=0;$k -lt 12;$k++){Start-Sleep -Milliseconds 250;$yes=$null;foreach($e in @(Dialogs)){$yes=$e.FindFirst($T::Descendants,(Cond $A::AutomationIdProperty 'CommandButton_6'));if($yes){break}};if($yes){Press $yes;'replaced';exit};if(-not @(Dialogs).Count){break}}
+        for($k=0;$k -lt 12;$k++){Start-Sleep -Milliseconds 250;$yes=$null;foreach($e in @(Dialogs)){$yes=$e.FindFirst($TS::Descendants,(Cond $AE::AutomationIdProperty 'CommandButton_6'));if($yes){break}};if($yes){Press $yes;'replaced';exit};if(-not @(Dialogs).Count){break}}
         'ok';exit}
       Start-Sleep -Milliseconds 250}
     'no window: '+(([Win]::All()) -join ' ; ');exit 1}
@@ -33,8 +33,8 @@ switch($do){
   'button'{
     for($i=0;$i -lt 40;$i++){
       foreach($w in [Win]::All()|?{$_ -match '^\d+\|Chrome_WidgetWin_1\|'}){
-        $r=$A::FromHandle([IntPtr][int64]($w.Split('|')[0]))
-        foreach($x in $r.FindAll($T::Descendants,(Cond $A::ControlTypeProperty ([System.Windows.Automation.ControlType]::Button)))){if($x.Current.Name -match $a){$n=$x.Current.Name;Press $x;"pressed $n";exit}}}
+        $r=$AE::FromHandle([IntPtr][int64]($w.Split('|')[0]))
+        foreach($x in $r.FindAll($TS::Descendants,(Cond $AE::ControlTypeProperty ([System.Windows.Automation.ControlType]::Button)))){if($x.Current.Name -match $a){$n=$x.Current.Name;Press $x;"pressed $n";exit}}}
       Start-Sleep -Milliseconds 300}
     'no button';exit 1}
   # another program has the file open. b: what others may still do with it (None, Read, ReadWrite, ReadWrite+Delete). c: for how long, in ms
