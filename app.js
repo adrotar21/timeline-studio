@@ -233,7 +233,7 @@ const Docs={
   KEEP:30*864e5,
   newId(){return'tab_'+Date.now()+'_'+Math.random().toString(36).slice(2,8)},
   _open(){return new Promise((ok,no)=>{const r=indexedDB.open('tls3_docs',1);r.onupgradeneeded=()=>r.result.createObjectStore('docs',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);r.onblocked=()=>no(new Error('blocked'))})},
-  async _tx(mode,fn){const db=await this._open();try{const tx=db.transaction('docs',mode),q=fn(tx.objectStore('docs'));return await new Promise((ok,no)=>{tx.oncomplete=()=>ok(q&&q.result);tx.onerror=tx.onabort=()=>no(tx.error||new Error('not stored'))})}finally{db.close()}},
+  async _tx(mode,fn){const db=await this._open();try{const tx=db.transaction('docs',mode,mode==='readwrite'?{durability:'strict'}:undefined)/* on the disk, also when the computer loses power a moment later */,q=fn(tx.objectStore('docs'));return await new Promise((ok,no)=>{tx.oncomplete=()=>ok(q&&q.result);tx.onerror=tx.onabort=()=>no(tx.error||new Error('not stored'))})}finally{db.close()}},
   get(id){return this._tx('readonly',s=>s.get(id)).catch(()=>null)},
   all(){return this._tx('readonly',s=>s.getAll()).then(l=>l||[]).catch(()=>[])},
   del(id){return this._tx('readwrite',s=>s.delete(id)).catch(()=>{})},
