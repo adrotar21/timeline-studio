@@ -1,0 +1,54 @@
+# Runs the tests on every change. It only reads the code: no secrets, no deploying, nothing is released from here.
+name: Tests
+on:
+  push:
+    branches-ignore: ['ai-direct', 'feature/**', 'build/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PLAYWRIGHT: '1.66.1'
+jobs:
+  files:
+    name: All test files
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: node tests/run-all.js
+  saving:
+    name: Saving (${{ matrix.browser }}, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, browser: chrome}
+          - {os: windows-latest, browser: msedge}
+          - {os: windows-latest, browser: firefox}
+          - {os: ubuntu-latest, browser: chromium}
+          - {os: ubuntu-latest, browser: firefox}
+          - {os: macos-latest, browser: webkit}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run: {shell: bash}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: npm install --no-save --no-package-lock --ignore-scripts playwright-core@$PLAYWRIGHT
+      - if: matrix.browser == 'chromium' || matrix.browser == 'firefox' || matrix.browser == 'webkit'
+        run: npx playwright-core install --with-deps ${{ matrix.browser }}
+      - run: node tests/saving/run.mjs
+        env: {BROWSER: '${{ matrix.browser }}'}
+      - if: matrix.browser == 'chrome' || matrix.browser == 'chromium'
+        run: node tests/saving/fuzz.mjs $GITHUB_RUN_NUMBER 40
+        env: {BROWSER: '${{ matrix.browser }}'}
