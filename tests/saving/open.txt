@@ -1,7 +1,0 @@
-4 the unsaved mark after undoing back to the saved version
-10 unsaved timelines are kept, but not offered
-17 Save As
-20 unsaved timelines are kept, but not offered
-23 a second tab does not say that the timeline is open elsewhere
-24 a changed file is loaded only after a reload
-30 the message for a deleted file

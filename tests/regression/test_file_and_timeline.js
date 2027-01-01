@@ -38,7 +38,7 @@ function machine(){
       const els={},document={addEventListener(){},createElement:()=>el(),getElementById:id=>id==='ask-modal'?null:els[id]||(els[id]=el()),querySelector:()=>null,querySelectorAll:()=>[],body:el(),documentElement:el(),head:{appendChild(){}},visibilityState:'visible'};
       class Clock extends Date{constructor(...a){super(...(a.length?a:[++clock]))}static now(){return++clock}}
       const ctx={console:{log(){},warn(){},error(){},assert(){}},document,location:{protocol:'https:',hostname:'x',origin:'https://x',pathname:'/',hash:'',search:''},navigator:{platform:'',userAgent:'',locks:{
-          request:async(n,o,f)=>{const free=!locks.has(n);if(free){locks.add(n);T.mine.push(n)}f(free?{name:n}:null)},query:async()=>({held:[...locks].map(name=>({name}))})}},
+          request:async(n,o,f)=>{if(typeof o==='function')return o({name:n});const free=!locks.has(n);if(free){locks.add(n);T.mine.push(n)}f(free?{name:n}:null)},query:async()=>({held:[...locks].map(name=>({name}))})}},
         history:{replaceState(){}},localStorage:storage(local),sessionStorage:storage(session),indexedDB:idb,Date:Clock,performance:{getEntriesByType:()=>[{type:'reload'}]},
         setTimeout:f=>{setImmediate(f);return 0},clearTimeout(){},requestAnimationFrame:()=>0,cancelAnimationFrame(){},Blob,Response,CompressionStream,DecompressionStream,URLSearchParams,btoa,atob};
       ctx.window={addEventListener(){},open(){},indexedDB:idb,showOpenFilePicker(){},showSaveFilePicker:async()=>{T.asked.push('where');if(!T.pick)throw Object.assign(Error(),{name:'AbortError'});return handle(T.pick)}};

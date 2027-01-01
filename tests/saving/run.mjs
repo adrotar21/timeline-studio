@@ -5,7 +5,7 @@ import {execFileSync} from 'child_process';import fs from 'fs';import os from 'o
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');process.env.APP=process.env.APP||ROOT;
 if(!process.env.OLD){const d=fs.mkdtempSync(path.join(os.tmpdir(),'tls-old-')),T=path.join(d,'o.tar');execFileSync('git',['-C',ROOT,'archive','-o',T,'9c8f79d','app.js','index.html','styles.css','live','ai']);execFileSync('tar',['-xf','o.tar'],{cwd:d});process.env.OLD=d}
 const{world,FILES,NAME}=await import('./lib.mjs');
-const R=FILES?{...(await import('./rows-files.mjs')).rows,...(await import('./rows-states.mjs')).rows}:(await import('./rows-download.mjs')).rows;
+const R=FILES?{...(await import('./rows-files.mjs')).rows,...(await import('./rows-states.mjs')).rows,...(await import('./rows-failures.mjs')).rows}:(await import('./rows-download.mjs')).rows;Object.assign(R,(await import('./rows-look.mjs')).rows);
 /* Known and not fixed yet: reported, but they don't fail the run */
 const OPEN=(fs.existsSync(path.join(ROOT,'tests/saving/open.txt'))?fs.readFileSync(path.join(ROOT,'tests/saving/open.txt'),'utf8').split('\n'):[]).map(l=>l.split(' ')[0]).filter(Boolean);
 const only=process.argv[2]?new RegExp(process.argv[2]):null,port=+(process.argv[3]||8200),q=Object.entries(R).filter(([k])=>!only||only.test(k)),out={};

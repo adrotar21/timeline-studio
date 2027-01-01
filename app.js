@@ -233,14 +233,14 @@ const Docs={
   KEEP:30*864e5,
   newId(){return'tab_'+Date.now()+'_'+Math.random().toString(36).slice(2,8)},
   _open(){return new Promise((ok,no)=>{const r=indexedDB.open('tls3_docs',1);r.onupgradeneeded=()=>r.result.createObjectStore('docs',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);r.onblocked=()=>no(new Error('blocked'))})},
-  async _tx(mode,fn){const db=await this._open();try{const tx=db.transaction('docs',mode),q=fn(tx.objectStore('docs'));return await new Promise((ok,no)=>{tx.oncomplete=()=>ok(q&&q.result);tx.onerror=tx.onabort=()=>no(tx.error||new Error('not stored'))})}finally{db.close()}},
+  async _tx(mode,fn){const db=await this._open();try{const tx=db.transaction('docs',mode,mode==='readwrite'?{durability:'strict'}:undefined)/* on the disk, also when the computer loses power a moment later */,q=fn(tx.objectStore('docs'));return await new Promise((ok,no)=>{tx.oncomplete=()=>ok(q&&q.result);tx.onerror=tx.onabort=()=>no(tx.error||new Error('not stored'))})}finally{db.close()}},
   get(id){return this._tx('readonly',s=>s.get(id)).catch(()=>null)},
   all(){return this._tx('readonly',s=>s.getAll()).then(l=>l||[]).catch(()=>[])},
   del(id){return this._tx('readwrite',s=>s.delete(id)).catch(()=>{})},
   put(rec){return this._tx('readwrite',s=>s.put(rec))},
   /* Which ids belong to tabs that are open right now */
   async alive(){try{const q=await navigator.locks.query();return new Set((q.held||[]).filter(l=>l.name.startsWith('tls3-tab-')).map(l=>l.name.slice(9)))}catch(e){return new Set()}},
-  _hold(id){return new Promise(ok=>{try{navigator.locks.request('tls3-tab-'+id,{ifAvailable:true},l=>{ok(!!l);if(l)return new Promise(()=>{})}).catch(()=>ok(true))}catch(e){ok(true)}})},
+  _hold(id){return new Promise(ok=>{try{navigator.locks.request('tls3-tab-'+id,{ifAvailable:true},l=>{ok(!!l);if(l)return new Promise(done=>{this._free=done})}).catch(()=>ok(true))}catch(e){ok(true)}})},
   /* The id of this tab. "Duplicate tab" and window.open copy it into the new tab, so an id that another open tab
      holds is not ours: take a new one and start from a copy of that tab's record. Returns the id to start from. */
   async claim(){
@@ -263,21 +263,42 @@ const Docs={
     try{const t=parseInt(localStorage.getItem('tls3_saveTime'))||0,o=JSON.parse(localStorage.getItem('tls3_owner')||'null'),text=localStorage.getItem('tls3');
       if(this.ok&&text&&t!==this._seen&&!(o&&o.t===t))this.put({id:'old',t,n:0,proj:text,unsaved:false}).catch(()=>{})}catch(e){}
   },
+  /* Timelines with unsaved changes that no open tab shows: closed tabs, and ones another timeline took the place of */
+  async unsaved(){const open=await this.alive(),locks=!!navigator.locks;return(await this.all()).filter(r=>r&&r.unsaved&&r.id!=='old'&&r.id!==this.id&&!open.has(r.id)&&(locks||Date.now()-r.t>36e5)&&this._has(r.proj)).sort((a,b)=>b.t-a.t)},
+  _has(text){const p=this._parse(text);return!!p&&p.items.length>0},
+  /* Another timeline takes this one's place in the tab: keep it when it has unsaved changes */
+  async keep(){
+    if(!this.ok||!App._unsaved||App._shareMode||!App.proj.items.length||App._also===App._rev)return;
+    const r={...this._rec(JSON.stringify(App.proj)),id:this.newId(),seen:true};
+    if((await this.all()).some(x=>x&&x.unsaved&&x.id!==this.id&&x.proj===r.proj))return; // only looked at, in a second tab
+    try{await this.put(r)}catch(e){App._backupOff(true)}this.tidy();
+  },
+  /* What closed tabs left: 30 days, at most 20 unsaved ones and the 10 latest saved ones */
+  async tidy(all){
+    if(!navigator.locks)return;const open=await this.alive();let u=0,c=0;
+    for(const r of(await this.all()).filter(r=>r&&r.id!==this.id&&r.id!=='old'&&!open.has(r.id)).sort((a,b)=>b.t-a.t))
+      if(Date.now()-r.t>this.KEEP||(r.unsaved?++u>20:all||++c>10))await this.del(r.id);
+  },
+  /* Is this file open in another tab? */
+  async elsewhere(h){if(!h||!navigator.locks)return false;const open=await this.alive();for(const r of await this.all())if(r&&r.handle&&r.id!==this.id&&open.has(r.id))try{if(await r.handle.isSameEntry(h))return true}catch(e){}return false},
+  _rec(text){return{t:Date.now(),n:this.n,key:App._docKey,proj:text,name:App.proj.name||'',handle:App._fileHandle||App._storedHandle||null,fileName:App._fileName||'',base:App._fileBase||'',unsaved:!!App._unsaved}},
   /* Write this tab's record */
   save(){
     if(App._shareMode)return this._q;
     this._keepOld();
     const t=Date.now(),text=JSON.stringify(App.proj),n=++this.n;
-    try{localStorage.setItem('tls3',text);localStorage.setItem('tls3_saveTime',String(t));localStorage.setItem('tls3_owner',JSON.stringify({id:this.id,t,n,unsaved:App._unsaved,key:App._docKey,base:App._fileBase}))}catch(e){}
+    let second=false;
+    try{localStorage.setItem('tls3',text);localStorage.setItem('tls3_saveTime',String(t));localStorage.setItem('tls3_owner',JSON.stringify({id:this.id,t,n,unsaved:App._unsaved,key:App._docKey,base:App._fileBase}));second=true}
+    catch(e){/* full: an older timeline must not pass for this one */try{localStorage.removeItem('tls3');localStorage.removeItem('tls3_saveTime');localStorage.removeItem('tls3_owner')}catch(x){}}
     this._last=text;
-    if(!this.ok)return this._q;
-    const rec={id:this.id,t,n,key:App._docKey,proj:text,name:App.proj.name||'',handle:App._fileHandle||App._storedHandle||null,fileName:App._fileName||'',base:App._fileBase||'',unsaved:!!App._unsaved};
-    return this._q=this._q.then(()=>n===this.n?this.put(rec):0).catch(()=>{});
+    if(!this.ok){App._backupOff(!second);return this._q}
+    const rec={id:this.id,...this._rec(text),t,n};
+    return this._q=this._q.then(()=>n===this.n?this.put(rec).catch(()=>this.tidy(true).then(()=>this.put(rec))).then(()=>App._backupOff(false)):0).catch(()=>App._backupOff(true));
   },
   /* The page is about to be unloaded, frozen or hidden: write what changed since the last backup */
   flush(){if(!this.ok||this._last!==JSON.stringify(App.proj))this.save()},
   /* A copy link becomes this tab's own timeline. What the tab held before stays behind as the record of a closed tab. */
-  fork(){this.id=this.newId();this._hold(this.id);App._docKey=this.newId();App._tabSessionId=this.id;try{sessionStorage.setItem('tls3_tabId',this.id)}catch(e){}},
+  fork(){const free=this._free;if(free)setTimeout(free);this.id=this.newId();this._hold(this.id);App._docKey=this.newId();App._tabSessionId=this.id;try{sessionStorage.setItem('tls3_tabId',this.id)}catch(e){}},
   _parse(s){try{const p=JSON.parse(s);return App._isProj(p)?p:null}catch(e){return null}},
   /* What this tab shows when it opens: its own record, otherwise the timeline that changed last */
   async start(from){
@@ -290,9 +311,10 @@ const Docs={
     if(!rec&&this.ok&&(!from||mine&&own)){
       const l=(await this.all()).filter(r=>r&&r.id&&r.id!=='old'&&r.proj).sort((a,b)=>b.t-a.t),open=await this.alive();
       if(l[0]&&(!ls||l[0].t>=ls.t||mine&&mine.id===l[0].id)){rec=l[0];copy=!locks||open.has(rec.id)}
-      if(locks)for(const r of l)if(r!==rec&&!open.has(r.id)&&Date.now()-r.t>this.KEEP)this.del(r.id);
+
     }
     if(rec){
+      if(copy)App._also=0;
       let p=null,r=rec;
       if(mine&&mine.id===rec.id&&mine.n>rec.n){ // changed in the last moment before the page went away
         p=this._parse(ls.text);if(p)r={n:mine.n,key:mine.key,unsaved:mine.unsaved,...(mine.key===rec.key?{handle:rec.handle,fileName:rec.fileName,base:mine.base}:{})};
@@ -306,23 +328,25 @@ const Docs={
         return;
       }
     }
-    const p=ls&&this._parse(ls.text);if(p){App.proj=p;App._legacy=this._seen=ls.t;this._then=()=>this.save()}
+    const p=ls&&this._parse(ls.text);if((ls||rec)&&!p){App._badBackup=true;try{localStorage.setItem('tls3_damaged',(rec&&rec.proj||ls.text).slice(0,2e6))}catch(e){}}
+    if(p){App.proj=p;App._legacy=this._seen=ls.t;this._then=()=>this.save()}
   },
 };
 /* A question with up to three answers. Resolves with the answer's name, or '' when closed. */
-function askUser(title,text,answers){return new Promise(done=>{
+function askUser(title,text,answers,more){return new Promise(done=>{
   const mk=(tag,cls,t)=>{const e=document.createElement(tag);e.className=cls;if(t)e.textContent=t;return e},old=document.getElementById('ask-modal');if(old)old._end('');
   const m=mk('div','modal'),c=mk('div','modal-content modal-sm'),h=mk('div','modal-header'),b=mk('div','modal-body'),f=mk('div','modal-footer'),o=mk('div','modal-overlay');m.id='ask-modal';
   const key=e=>{e.stopPropagation();if(e.ctrlKey||e.metaKey||e.key==='Escape')e.preventDefault();if(e.key==='Escape')m._end('')},back=document.activeElement;
   m._end=v=>{document.removeEventListener('keydown',key,true);m.remove();if(back&&back.focus)back.focus();done(v)};o.onclick=()=>m._end('');document.addEventListener('keydown',key,true);
   h.append(mk('h2','',title));for(const t of[].concat(text)){const p=mk('p','',t);p.style.margin='0 0 10px';b.append(p)}
+  if(more)b.append(...more);
   for(const[k,label,cls]of answers){const x=mk('button','btn '+(cls||'btn-secondary'),label);x.onclick=()=>m._end(k);f.append(x)}
   c.append(h,b,f);m.append(o,c);document.body.append(m);(f.querySelector('.btn-primary')||f.lastChild).focus();
 })}
 
 const App={
   _docs:Docs,
-  _version:'0.55.2',
+  _version:'0.56.0',
   _LICENSING_ENABLED:true, /* Kill switch: set false to bypass all tier gating — flip to true when ready to enforce */
   _tierConfig:null,_resolvedTier:'free',
   proj:newProj(),sel:[],slSel:[],_slSelManual:[],undoStack:[],redoStack:[],
@@ -332,7 +356,7 @@ const App={
   _dirty:false,_dataDirty:false,_raf:null,_unsaved:false,_shareMode:false,_fileHintShown:false,_storedHandle:null,
   _sortCol:null,_sortDir:'asc',
   _searchTerm:'',_searchMatches:[],_searchIdx:-1,_lastShiftSel:null,
-  _fileHandle:null,_fileName:'',_fileBase:'',_docKey:Docs.newId(),_doc:0,_rev:0,_mruCache:[],_mruValidated:false,_mruExpanded:false,_exportExpanded:false,_mruLinkFile:null,_ctxDate:null,_ctxSubSwId:'',_ctxSubRow:0,_nudgeTimer:null,_nudgeSpeed:1,
+  _fileHandle:null,_fileName:'',_fileBase:'',_docKey:Docs.newId(),_doc:0,_rev:0,_savedSig:null,_told:'',_mruCache:[],_mruValidated:false,_mruExpanded:false,_exportExpanded:false,_mruLinkFile:null,_ctxDate:null,_ctxSubSwId:'',_ctxSubRow:0,_nudgeTimer:null,_nudgeSpeed:1,
   _tabSessionId:'', /* see Docs.claim */
   _lassoMode:false,_panMode:false,_panning:false,_fpMode:false,_fpPersist:false,_fpStaged:false,_fpSourceId:null,_fpSourceData:null,_collapsedSl:new Set(),_pendingFit:false,
   _presMode:false,_presTool:null,_presPrevTool:null,_presStrokes:[],_presLaserTrail:[],_presColor:'#ff0000',_presSize:3,_presRaf:null,_presCtx:null,_presDrawing:false,_presCurrentStroke:null,_presExitPop:null,_presPenColor:'#ff0000',_presHighlightColor:'#ffff00',_presDragOfs:null,
@@ -408,12 +432,64 @@ const App={
   _show(p,file={}){
     if(!this._isProj(p))throw new SyntaxError('not a timeline');
     const was=this.proj;this.proj=p;try{this.migrate()}catch(e){this.proj=was;throw new SyntaxError('not a timeline')}
+    this.proj=was;Docs.keep();this.proj=p;if(file.view)p.zoom=was.zoom;
     this.undoStack=[];this.redoStack=[];this.sel=[];if(this._shareMode)this._keepCopy();this._doc++;this._docKey=Docs.newId();
-    this._fileHandle=file.handle||null;this._storedHandle=null;this._fileName=file.name||'';this._fileBase=file.text!=null?Docs.hash(file.text):'';
-    this.applyTheme();this.sched();if(this.proj.items.length)this._pendingFit=true;
+    this._fileHandle=file.handle||null;this._storedHandle=file.stored||null;this._fileName=file.name||'';this._fileBase=file.base||(file.text!=null?Docs.hash(file.text):'');this._savedSig=null;this._told='';
+    this.applyTheme();this.sched();if(this.proj.items.length&&!file.view)this._pendingFit=true;
     file.unsaved?this.markDirty():this.markClean();Docs.save();
+    if(file.handle&&!file.view)this._noteElsewhere(file.handle);
   },
-  _keepCopy(){this._shareMode=false;this._dismissShareBanner();Docs.fork()},
+  _keepCopy(){this._shareMode=false;this._dismissShareBanner();Docs.fork();if(/^#p=/.test(location.hash))history.replaceState(null,'',location.pathname)},
+  async _noteElsewhere(h){if(await Docs.elsewhere(h)&&h===this._fileHandle)this.toast(h.name+' is also open in another tab. If both save, the app asks first.','info',5000)},
+  /* Without a backup, closing the tab loses what isn't in a file: say so once, until it works again */
+  _backupOff(off){if(off&&!this._noBackup)this.toast('This browser\'s storage is full or blocked, so there is no backup if the tab closes. Save to a file to keep your work.','error',9000);this._noBackup=!!off},
+  /* What counts as a change: everything in the timeline but the zoom and values the app works out itself */
+  _sig(){return JSON.stringify(this.proj,(k,v)=>k[0]==='_'||k==='zoom'?undefined:v)},
+  _markStep(before){this._rev++;if(this._shareMode)return this.markDirty();if(before)this._savedSig=before;if(this._savedSig!==null&&this._sig()===this._savedSig)this.markClean();else{this._unsaved=true;this.markDirty()}this.autoSave()},
+  /* Another timeline is about to take this one's place. True: go on. */
+  async _mayLeave(){
+    if(!this._unsaved||this._shareMode||this._also===this._rev)return true; // or: nothing changed in this copy of another tab's timeline
+    const n=this.proj.name||'Untitled',kept=Docs.ok&&!this._noBackup&&this.proj.items.length;
+    const a=await askUser('Save “'+n+'” first?',kept?'It has changes that aren\'t in a file yet. If you don\'t save, it stays under File > Unsaved timelines for 30 days.':'It has changes that aren\'t in a file yet. They will be lost if you don\'t save.',[['','Cancel'],['go','Don\'t save'],['save',this._hasFS?'Save':'Download','btn-primary']]);
+    if(a==='save'){const d=this._doc;await this.saveFile();return d===this._doc&&!this._unsaved}
+    return a==='go';
+  },
+  /* File > Unsaved timelines */
+  async _unsavedMenu(){const b=document.getElementById('btn-unsaved');if(!b)return;const l=await Docs.unsaved();b.classList.toggle('hidden',!l.length);b.lastChild.textContent=' Unsaved timelines ('+l.length+')'},
+  async _unsavedList(){
+    const l=await Docs.unsaved();if(!l.length){this.toast('No unsaved timelines','info');return}
+    const row=r=>{const d=new Date(r.t),e=document.createElement('div'),x=document.createElement('div'),a=document.createElement('b'),m=document.createElement('small'),o=document.createElement('button'),k=document.createElement('button');
+      e.className='uns-row';a.textContent=r.name||'Untitled';const n=JSON.parse(r.proj).items.length;m.textContent=n+(n===1?' item, ':' items, ')+'changed '+U.fmt(U.iso(d),'MMM D')+' at '+d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+(r.fileName?', from '+r.fileName:', never saved to a file');
+      x.append(a,m);o.className='btn btn-primary';o.textContent='Open';k.className='btn btn-secondary';k.textContent='Delete';e.append(x,k,o);
+      o.onclick=()=>document.getElementById('ask-modal')._end('open:'+r.id);k.onclick=async()=>{if(!k.dataset.sure){k.dataset.sure=1;k.textContent='Delete for good?';return}await Docs.del(r.id);e.remove()};return e};
+    const a=await askUser('Unsaved timelines',l.length===1?'This one has changes that aren\'t in a file yet.':'These have changes that aren\'t in a file yet.',[['','Close']],l.map(row));
+    if(a.startsWith('open:'))await this._openUnsaved(a.slice(5));
+  },
+  async _openUnsaved(id){
+    const r=await Docs.get(id),p=r&&Docs._parse(r.proj);if(!p){this.toast('This timeline can\'t be read','error');return}
+    if(!await this._mayLeave())return;
+    this._show(p,{stored:r.handle||null,name:r.fileName,base:r.base,unsaved:true});Docs._q.then(()=>Docs.del(id));
+    if(r.handle)try{if(await r.handle.queryPermission({mode:'readwrite'})==='granted'&&this._storedHandle===r.handle)await this._link(r.handle)}catch(e){}
+    this.toast('“'+(p.name||'Untitled')+'” is back, still unsaved','info',4000);
+  },
+  /* After a start: say what closed tabs left unsaved, once for each */
+  async _noteUnsaved(){
+    const l=(await Docs.unsaved()).filter(r=>!r.seen);if(!l.length||this._shareMode)return;
+    for(const r of l)Docs.put({...r,seen:true}).catch(()=>{});
+    this.toast(l.length===1?'“'+(l[0].name||'Untitled')+'” from a closed tab isn\'t saved yet.':l.length+' timelines from closed tabs aren\'t saved yet.','info',10000,'Show',()=>this._unsavedList());
+  },
+  /* Back in this tab: has the file changed meanwhile? */
+  async _fresh(){
+    const h=this._fileHandle,doc=this._doc;if(!h||this._shareMode||this._saving||this._looking||document.querySelector('.modal:not(.hidden)'))return;
+    this._looking=true;
+    try{
+      const f=await h.getFile(),text=await f.text(),k=Docs.hash(text);
+      if(doc!==this._doc||h!==this._fileHandle||this._saving||!this._fileBase||k===this._fileBase||k===this._told)return;
+      let p=null;try{p=JSON.parse(text)}catch(e){}if(!this._isProj(p))return; // maybe half written: look again next time
+      if(this._unsaved){this._told=k;this.toast(h.name+' was changed elsewhere. Your changes stay here, and saving asks what to do.','info',6000)}
+      else{this._show(p,{handle:h,name:h.name,text,view:p.name===this.proj.name});this.toast(h.name+' was changed elsewhere. This is the new version.','info',5000)}
+    }catch(e){}finally{this._looking=false}
+  },
   /* This tab may write to the file it was linked to. If the file changed since this tab last read it: take the new
      version when there is nothing unsaved here, otherwise keep both apart. Saving then asks. */
   async _link(h){
@@ -580,10 +656,10 @@ const App={
     const entry=this._mruCache.find(e=>e.id===id);if(!entry)return;
     /* If this is already the current file, no-op */
     if(this._fileHandle&&entry.handle){try{if(await this._fileHandle.isSameEntry(entry.handle)){this.toast('Already open','info');return}}catch(e){}}
-    if(this._unsaved&&!confirm('Unsaved changes will be lost. Continue?'))return;
     const st=entry._state||'nameonly';
     if(st==='orphaned'){this.toast('File not found \u2014 may have been moved or deleted','error');return}
     if(st==='nameonly'){/* No handle: open standard file picker */this.openFile();return}
+    if(!await this._mayLeave())return;
     /* STALE or DENIED: request permission first */
     if(st==='stale'||st==='denied'){
       try{const perm=await entry.handle.requestPermission({mode:'readwrite'});
@@ -775,6 +851,11 @@ const App={
     if(this._liveLink)LiveLoader.open(this._liveLink);
     else if(this._shareMode){this._showShareBanner();this.markClean();this.toast('Shared timeline loaded','info',3000)}
     if(this._hasFS&&!this._shareMode)this._relink();
+    this._up=true;if(this._also!=null)this._also=this._rev;
+    if(this._badBackup)this.toast('The backup in this browser is damaged and couldn\'t be read. Files you saved are not affected.','error',9000);
+    else if(this._also!=null&&!this._shareMode)this.toast('“'+(this.proj.name||'Untitled')+'” is also open in another tab. Changes you make here stay in this tab.','info',6000);
+    if(Docs.ok)setTimeout(()=>{Docs.tidy();this._noteUnsaved()},2500);
+    if(this._hasFS)try{navigator.storage.persist().catch(()=>{})}catch(e){}
     /* F55: Warm MRU cache on startup (non-blocking) */
     if(this._hasFS)this._loadMRU().catch(()=>{});
     this.$.tl_body_scroll.addEventListener('scroll',()=>{
@@ -1040,13 +1121,13 @@ const App={
     if(vHL)vHL.style.display=noHols?'':'none';
   },
   _docTitle(dirty){const n=this.proj?.name||'Timeline Studio';document.title=(dirty?'● ':'')+n+' — Timeline Studio'},
-  markDirty(){this._unsaved=true;this._rev++;this.$.unsaved_dot.classList.remove('hidden');this._docTitle(true);this._updateFileIndicator()},
+  markDirty(){if(this._shareMode&&!this._liveLink&&this._up)this._keepCopy();if(!this._unsaved)this._savedSig=this._sig();this._unsaved=true;this._rev++;this.$.unsaved_dot.classList.remove('hidden');this._docTitle(true);this._updateFileIndicator()},
   markClean(){this._unsaved=false;this.$.unsaved_dot.classList.add('hidden');this._docTitle(false);this._updateFileIndicator()},
   snap(){this.undoStack.push(U.deep(this.proj));if(this.undoStack.length>40)this.undoStack.shift();this.redoStack=[];this.markDirty()},
-  undo(){if(!this.undoStack.length)return;this.redoStack.push(U.deep(this.proj));this.proj=this.undoStack.pop();this.migrate();this.sched();this.refreshPanel();this.markDirty();this.autoSave();this.toast('Undone')},
+  undo(){if(!this.undoStack.length)return;const was=this._unsaved?'':this._sig();this.redoStack.push(U.deep(this.proj));this.proj=this.undoStack.pop();this.migrate();this.sched();this.refreshPanel();this._markStep(was);this.toast('Undone')},
   /* For the Undo in a message: only while that change is still the latest one */
   _undoThis(){const n=this.undoStack.length;return()=>{if(this.undoStack.length===n)this.undo();else this.toast('You changed more since. Use Ctrl+Z to go back step by step','info')}},
-  redo(){if(!this.redoStack.length)return;this.undoStack.push(U.deep(this.proj));this.proj=this.redoStack.pop();this.migrate();this.sched();this.refreshPanel();this.markDirty();this.autoSave();this.toast('Redone')},
+  redo(){if(!this.redoStack.length)return;const was=this._unsaved?'':this._sig();this.undoStack.push(U.deep(this.proj));this.proj=this.redoStack.pop();this.migrate();this.sched();this.refreshPanel();this._markStep(was);this.toast('Redone')},
   refreshPanel(){if(this.editItem&&this.sel.length===1){const it=this.gi(this.sel[0]);if(it){this.editItem=it;this.renderPanel(it)}}else if(this.sel.length>1)this.renderBulkPanel()},
   autoSave:U.deb(function(){Docs.save()},400),
   async _loadFromHash(){
@@ -1603,41 +1684,81 @@ const App={
   },
   _fmtBytes(b){if(b<1024)return b+'B';if(b<1048576)return(b/1024).toFixed(1)+'KB';return(b/1048576).toFixed(1)+'MB'},
 
-  /* One save at a time. Pressing Ctrl+S again meanwhile saves once more afterwards. */
-  async saveFile(saveAs=false){
-    if(this._saving){if(!saveAs){this._saveMore=true;return this._saving}await this._saving.catch(()=>{})}
-    this._saving=(async()=>{do{this._saveMore=this._savedOk=false;await this._saveNow(saveAs)}while(this._saveMore&&this._savedOk&&this._unsaved)})();
+  /* One save at a time. Pressing Ctrl+S again meanwhile saves once more afterwards.
+     how: nothing = Save, true = Save As (this timeline belongs to the new file from then on), 'copy' = Save a Copy */
+  async saveFile(how=false){
+    if(this._saving){if(!how){this._saveMore=true;return this._saving}await this._saving.catch(()=>{})}
+    this._saving=(async()=>{do{this._saveMore=this._savedOk=false;await this._saveNow(how)}while(this._saveMore&&this._savedOk&&this._unsaved)})();
     try{await this._saving}finally{this._saving=null;this._saveMore=false}
   },
-  async _write(h,data){const w=await h.createWritable();await w.write(data);await w.close()},
+  _fileLabel(ext){return((this.proj.name||'timeline').replace(/[\\/:*?"<>|\u0000-\u001f]+/g,'-').replace(/^[. ]+|[. ]+$/g,'').slice(0,120)||'timeline')+ext},
+  /* Write to a file and make sure it arrived. Answers '' when it did, otherwise why not:
+     'gone' | 'perm' | 'changed' (this tab hasn't seen what is in it; this._disk) | 'full' | 'fail'. The old content stays until the new one is complete. */
+  async _put(h,data,over){
+    const pause=ms=>new Promise(r=>setTimeout(r,ms)),why=e=>e&&e.name==='NotFoundError'?'gone':e&&(e.name==='NotAllowedError'||e.name==='SecurityError')?'perm':e&&e.name==='QuotaExceededError'?'full':'fail';
+    const read=async()=>(await h.getFile()).text();
+    /* OneDrive, a virus scanner or another program can hold a file for a moment */
+    const tries=async f=>{for(let i=0;;i++)try{return await f()}catch(e){if(why(e)!=='fail'||i>2)throw e;await pause([150,500,1200][i])}};
+    const go=async()=>{
+      let w=null;
+      try{
+        if(over!==true){const disk=await tries(read);if(disk!==data&&Docs.hash(disk)!==this._fileBase&&Docs.hash(disk)!==over){this._disk=disk;return'changed'}}
+        await tries(async()=>{w=await h.createWritable();await w.write(data);await w.close();w=null});
+      }catch(e){if(w)try{await w.abort()}catch(x){}return why(e)}
+      try{const back=await tries(read);if(back!==data){this._disk=back;return back.length<data.length&&data.startsWith(back)?'fail':'changed'}}catch(e){return why(e)}
+      return'';
+    };
+    /* two tabs of this browser can't write the same file at the same moment */
+    if(navigator.locks)return navigator.locks.request('tls3-save-'+h.name,go);return go();
+  },
   /* The file now holds data. Changes made while it was being written are still unsaved. */
   _saved(doc,rev,data,h,name,msg){
-    if(doc!==this._doc)return;
-    if(this._shareMode)this._keepCopy();this._savedOk=true;this._fileHandle=h;this._storedHandle=null;this._fileName=name;this._fileBase=h?Docs.hash(data):'';
-    if(this._rev===rev)this.markClean();else this._updateFileIndicator();
+    this._savedOk=true;if(doc!==this._doc)return;
+    if(this._shareMode)this._keepCopy();this._fileHandle=h;this._storedHandle=null;this._fileName=name;this._fileBase=h?Docs.hash(data):'';this._told='';
+    if(this._rev===rev)this.markClean();else{this._savedSig=null;this._updateFileIndicator()}
     this.toast(msg);Docs.save();this._updateMRU(h,name,this.proj.name)
   },
-  async _saveNow(saveAs){
-    const doc=this._doc,rev=this._rev,data=JSON.stringify(this.proj,null,2);
-    /* The file this timeline came from, once the browser allows it again */
-    if(!saveAs&&!this._fileHandle&&this._storedHandle){const h=this._storedHandle;try{if(await h.requestPermission({mode:'readwrite'})==='granted'){const u=this._unsaved;this._unsaved=true;await this._link(h);this._unsaved=u}else this._storedHandle=null}catch(e){this._storedHandle=null}}
-    if(!saveAs&&this._fileHandle){const h=this._fileHandle;try{
-      /* Never write over something this tab hasn't seen */
-      let disk=null;try{disk=await(await h.getFile()).text()}catch(e){}
-      if(disk!==null&&disk!==data&&Docs.hash(disk)!==this._fileBase){
-        let p=null;try{p=JSON.parse(disk)}catch(e){}
-        const other=p&&p.name&&p.name!==this.proj.name;
-        const a=await askUser('Replace '+h.name+'?',other?['The file now holds another timeline, "'+p.name+'".','Replacing it would delete that timeline from the file. Yours is "'+(this.proj.name||'Untitled')+'".']:['The file changed since this tab last read it. Another tab, program or computer may have saved it.','Replacing it would delete those changes.'],[['','Cancel'],['over','Replace it'],['new','Save as a new file','btn-primary']]);
-        if(!a||doc!==this._doc)return;
-        if(a==='new'){this._fileHandle=null;try{await this._pick(doc,rev,data,false)}finally{if(!this._fileHandle&&doc===this._doc){this._fileHandle=h;this._updateFileIndicator()}}return}
+  async _saveNow(how){
+    const doc=this._doc,rev=this._rev,data=JSON.stringify(this.proj,null,2),NEW=['new','Save as a new file','btn-primary'];
+    if(!how&&(this._fileHandle||this._storedHandle)){
+      let over='';
+      for(;;){
+        const h=this._fileHandle||this._storedHandle;if(!h)break; // the old link turned out to be another timeline's file
+        let bad='';
+        try{ /* the browser can take its permission back, for example overnight */
+          if(h.queryPermission&&await h.queryPermission({mode:'readwrite'})!=='granted'&&await h.requestPermission({mode:'readwrite'})!=='granted')bad='perm';
+        }catch(e){bad='perm'}
+        if(doc!==this._doc)return;
+        if(!bad&&!this._fileHandle){const u=this._unsaved;this._unsaved=true;await this._link(h);this._unsaved=u;this._updateFileIndicator();if(doc!==this._doc)return;if(!this._fileHandle)continue}
+        if(!bad)bad=await this._put(h,data,over);
+        if(!bad){this._saved(doc,rev,data,h,h.name,'Saved!');return}
+        if(doc!==this._doc)return;
+        let a;
+        if(bad==='changed'){
+          let p=null;try{p=JSON.parse(this._disk)}catch(e){}const other=p&&p.name&&p.name!==this.proj.name;over=Docs.hash(this._disk);
+          a=await askUser('Replace '+h.name+'?',other?['The file now holds another timeline, “'+p.name+'”.','Replacing it would delete that timeline from the file. Yours is “'+(this.proj.name||'Untitled')+'”.']:['The file changed since this tab last read it. Another tab, program or computer may have saved it.','Replacing it would delete those changes.'],[['','Cancel'],['over','Replace it'],NEW]);
+        }else if(bad==='gone')a=await askUser('Can\'t find '+h.name,['It may have been moved, renamed or deleted, so this timeline is not saved.'],[['','Cancel'],NEW]);
+        else if(bad==='perm')a=await askUser('Not saved',['The browser needs your permission to change '+h.name+'.'],[['','Cancel'],['new','Save as a new file'],['again','Ask me again','btn-primary']]);
+        else a=await askUser('Not saved',[bad==='full'?'The disk is full, so '+h.name+' could not be written.':h.name+' could not be written. Another program may be using it, or the disk may be full or offline.','Your changes are still here.'],[['','Cancel'],['new','Save as a new file'],['again','Try again','btn-primary']]);
+        if(doc!==this._doc)return;if(!a){this._updateFileIndicator();return}
+        if(a==='new'){await this._pick(doc,rev,data,false);return}
+        if(a!=='over')over='';
       }
-      await this._write(h,data);this._saved(doc,rev,data,h,h.name,'Saved!');return}catch(e){}}
-    await this._pick(doc,rev,data,saveAs)
+    }
+    await this._pick(doc,rev,data,how)
   },
-  async _pick(doc,rev,data,saveAs){
-    if(window.showSaveFilePicker){try{const prev=saveAs?this._fileHandle:null,base=this._fileBase;const h=await window.showSaveFilePicker({suggestedName:(this.proj.name||'timeline')+'.tlproj',types:[{description:'Timeline Project',accept:{'application/json':['.tlproj','.json'],'application/octet-stream':['.tlproj']}}]});await this._write(h,data);if(prev){this._saved(doc,rev,data,prev,prev.name,'Saved copy!');this._fileBase=base;Docs.save()}else this._saved(doc,rev,data,h,h.name,saveAs?'Saved copy!':'Saved!');return}catch(e){if(e.name==='AbortError')return}}
-    const fn=(this.proj.name||'timeline')+'.tlproj';const b=new Blob([data],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fn;a.click();URL.revokeObjectURL(a.href);
-    if(this._fileHandle){this.toast('Downloaded a copy. '+this._fileHandle.name+' itself was not updated.','error',6000);return}
+  async _pick(doc,rev,data,how){
+    if(window.showSaveFilePicker)for(;;){
+      let h;
+      try{h=await window.showSaveFilePicker({suggestedName:this._fileLabel('.tlproj'),types:[{description:'Timeline Project',accept:{'application/json':['.tlproj','.json'],'application/octet-stream':['.tlproj']}}]})}
+      catch(e){if(e.name==='AbortError')return;
+        /* the browser only opens the window right after a click */
+        if(!await askUser('Not saved yet',['Choose where to keep “'+(this.proj.name||'Untitled')+'”.'],[['','Cancel'],['go','Choose a file','btn-primary']])||doc!==this._doc)return;continue}
+      const bad=await this._put(h,data,true);
+      if(!bad){if(how==='copy'){this.toast('Saved a copy: '+h.name);this._updateMRU(h,h.name,this.proj.name)}else this._saved(doc,rev,data,h,h.name,'Saved!');return}
+      if(!await askUser('Not saved',[bad==='full'?'The disk is full.':h.name+' could not be written. Another program may be using it, or the disk may be full or offline.','Your changes are still here.'],[['','Cancel'],['go','Choose another place','btn-primary']])||doc!==this._doc)return;
+    }
+    const fn=this._fileLabel('.tlproj');const b=new Blob([data],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fn;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
     this._saved(doc,rev,data,null,fn,'Downloaded!')
   },
   /* ── Share-link compression pipeline ── */
@@ -1804,21 +1925,21 @@ const App={
     if(b&&!b.classList.contains('hidden')){b.classList.add('dismissing');setTimeout(()=>{b.classList.add('hidden');b.classList.remove('dismissing')},400)}
   },
   async openFile(){
-    if(this._unsaved&&!confirm('Unsaved changes will be lost. Continue?'))return;
+    if(!await this._mayLeave())return;
     if(window.showOpenFilePicker){
       try{const[handle]=await window.showOpenFilePicker({types:[{description:'Timeline Project',accept:{'application/json':['.tlproj','.json'],'application/octet-stream':['.tlproj']}}],multiple:false});
         const file=await handle.getFile();const text=await file.text();
         try{this._show(JSON.parse(text),{handle,name:handle.name,text});this._updateMRU(handle,handle.name,this.proj.name);this.toast('Loaded!')}catch(err){this.toast('Invalid file','error')}
-        return}catch(e){if(e.name==='AbortError')return}
+        return}catch(e){if(e.name==='SecurityError')this.toast('Now choose Open again','info',4000);else if(e.name!=='AbortError')this.toast('This file can\'t be read. Another program may be using it, or it isn\'t on this computer yet.','error',5000);return}
     }
     this.$.file_input.click()
   },
   handleOpen(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=ev=>{try{this._show(JSON.parse(ev.target.result),{name:f.name});this._updateMRU(null,f.name,this.proj.name);this.toast('Loaded!')}catch(err){this.toast('Invalid file','error')}};r.readAsText(f);e.target.value=''},
   newProjAct(){this.showModal('new-proj-modal');this.$.np_name.value='New Timeline';document.getElementById('np-template').value='blank'},
-  createFromTemplate(){
+  async createFromTemplate(){
     const tpl=document.getElementById('np-template').value,name=this.$.np_name.value.trim()||'New Timeline';
     if(tpl==='duplicate'){const dup=U.deep(this.proj);dup.name=name+' (Copy)';this._show(dup,{unsaved:true});document.getElementById('new-proj-modal').classList.add('hidden');this.toast('Duplicated!');return}
-    if(this._unsaved&&!confirm('Unsaved changes will be lost.'))return;
+    if(!await this._mayLeave())return;
     const p=tpl==='product-launch'?this.tplProductLaunch():tpl==='software-dev'?this.tplSoftwareDev():newProj();
     p.name=name;this._show(p);
     document.getElementById('new-proj-modal').classList.add('hidden');this.toast('Created!')
@@ -2685,7 +2806,7 @@ const App={
     // File dropdown
     /* Non-FS browsers (Safari/Firefox): adapt menu labels and hide FS-only items */
     if(!this._hasFS){
-      const _sa=document.getElementById('btn-save-as');if(_sa)_sa.style.display='none';
+      const _sa=document.getElementById('btn-save-as');if(_sa)_sa.style.display='none';const _sc=document.getElementById('btn-save-copy');if(_sc)_sc.style.display='none';
       const _sv=document.getElementById('btn-save');if(_sv)_sv.innerHTML='<span>\u2B07</span> Download <span class="dd-shortcut">Ctrl+S</span>';
       const _or=document.getElementById('btn-open-recent');if(_or){_or.innerHTML='<span>\uD83D\uDDC2\uFE0F</span> Open <span class="dd-shortcut">Ctrl+O</span>';_or.classList.remove('mru-toggle')}
       const _ms=document.getElementById('mru-section');if(_ms)_ms.style.display='none';
@@ -2700,13 +2821,15 @@ const App={
       if(_cw)_cw.onclick=e=>{e.preventDefault();e.stopPropagation();this.$.file_dropdown.classList.add('hidden');this.showHelp();setTimeout(()=>{const s=document.getElementById('help-chrome-section');if(s)s.scrollIntoView({behavior:'smooth',block:'start'})},100)};
     }
     on('btn-file-menu',()=>{
-      this.closeAllDD();LiveLoader.list();
+      this.closeAllDD();LiveLoader.list();this._unsavedMenu();
       this.$.file_dropdown.classList.toggle('hidden');this.posDD(this.$.file_dropdown)
     });
     on('btn-open-recent',e=>{if(this._hasFS){e.stopPropagation();this._toggleMRU()}else{this.$.file_dropdown.classList.add('hidden');this.openFile()}});
     on('btn-new',()=>{this.$.file_dropdown.classList.add('hidden');this.newProjAct()});
-    on('btn-save',()=>{this.$.file_dropdown.classList.add('hidden');this._shareMode=false;this.saveFile()});
-    on('btn-save-as',()=>{this.$.file_dropdown.classList.add('hidden');this._shareMode=false;this.saveFile(true)});
+    on('btn-save',()=>{this.$.file_dropdown.classList.add('hidden');this.saveFile()});
+    on('btn-save-as',()=>{this.$.file_dropdown.classList.add('hidden');this.saveFile(true)});
+    on('btn-save-copy',()=>{this.$.file_dropdown.classList.add('hidden');this.saveFile('copy')});
+    on('btn-unsaved',()=>{this.$.file_dropdown.classList.add('hidden');this._unsavedList()});
     on('btn-share',()=>{this.$.file_dropdown.classList.add('hidden');this.shareProject()});
     on('btn-share-live',()=>{this.$.file_dropdown.classList.add('hidden');LiveLoader.share()});
     LiveLoader.menu();
@@ -3033,7 +3156,7 @@ const App={
     document.addEventListener('paste',e=>{if(this.view==='data'||this.view==='split'){const t=document.activeElement;if(t&&['INPUT','TEXTAREA','SELECT'].includes(t.tagName))return;const txt=e.clipboardData.getData('text/plain');if(txt.includes('\t')||txt.includes('\n')){e.preventDefault();this.showPaste();setTimeout(()=>{this.$.paste_ta.value=txt;this.previewPaste()},80)}}});
     window.addEventListener('beforeunload',e=>{if(this._unsaved){e.preventDefault();e.returnValue=''}});
     /* the last changes, before the browser unloads or freezes the tab */
-    window.addEventListener('pagehide',()=>Docs.flush());document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')Docs.flush()});
+    window.addEventListener('pagehide',()=>Docs.flush());document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')Docs.flush();else this._fresh()});window.addEventListener('focus',()=>this._fresh());
     window.addEventListener('storage',e=>{if(e.key==='tls3_saveTime')setTimeout(()=>Docs._keepOld(),150)});
     this.$.tl_body.addEventListener('mousedown',e=>this.onTlMD(e));
     this.$.tl_body_scroll.addEventListener('mousedown',e=>{if(e.button===1)e.preventDefault()},true);
@@ -4312,7 +4435,7 @@ const App={
     else this.proj.swimlanes.push({id:U.id(),name,color,height:120,subSwimlanes:subs,collapsed:'expanded',fontSize:fs,links:slLinks});
     document.getElementById('sw-modal').classList.add('hidden');this.sched();this.autoSave()
   },
-  delSwM(){if(!this._esl||!confirm(`Delete "${this._esl.name}"?`))return;this.snap();const sid=this._esl.id;this.proj.items=this.proj.items.filter(i=>i.swimlaneId!==sid);this.proj.swimlanes=this.proj.swimlanes.filter(s=>s.id!==sid);document.getElementById('sw-modal').classList.add('hidden');this.sched();this.autoSave()},
+  delSwM(){if(!this._esl||!confirm(`Delete "${this._esl.name}"?`))return;this.snap();const sid=this._esl.id,gone=new Set(this.proj.items.filter(i=>i.swimlaneId===sid).map(i=>i.id));this.proj.items=this.proj.items.filter(i=>!gone.has(i.id));this.proj.items.forEach(i=>{if((i.deps||[]).some(d=>gone.has(this.depId(d))))i.deps=i.deps.filter(d=>!gone.has(this.depId(d)))});this.sel=this.sel.filter(id=>!gone.has(id));if(this.editItem&&gone.has(this.editItem.id))this.closePanel();this.proj.swimlanes=this.proj.swimlanes.filter(s=>s.id!==sid);document.getElementById('sw-modal').classList.add('hidden');this.sched();this.autoSave()},
   reorderSw(dir){
     if(!this._esl)return;const idx=this.proj.swimlanes.indexOf(this._esl);
     const ni=idx+dir;if(ni<0||ni>=this.proj.swimlanes.length)return;
@@ -4915,7 +5038,7 @@ const App={
   doPaste(){const rows=this.parsePaste(this.$.paste_ta.value);if(!rows.length){this.toast('No valid data','error');return}if(!this._checkLimit('items')){this._limitToast('items');return}this.snap();const tgt=this.$.paste_sw.value;rows.forEach((r,i)=>{const it={id:U.id(),type:r.type,name:r.name,swimlaneId:tgt,subSwimId:'',subRow:i%3,color:COLORS[i%COLORS.length],iconType:'triangle',labelPosition:'right',showDate:true,showDuration:false,showOwner:false,durationFmt:'days',showStartDate:false,showEndDate:false,textColor:'',edgeTextColor:'',dateFormat:'',deps:[],progress:0,pinned:this._startPinned(),hidden:false,duration:null,fontSize:0,owner:'',notes:'',status:'',statusDate:'',vLine:{enabled:false,style:'dashed',color:'#999999',direction:'both',extent:'swim'},links:[]};if(r.type==='milestone')it.date=r.date;else{it.startDate=r.startDate;it.endDate=r.endDate;it.durMode='cal';it.duration=U.days(r.startDate,r.endDate)+1}this.proj.items.push(it)});if(this.proj.autoRange)this.autoRange();document.getElementById('paste-modal').classList.add('hidden');this.sched();this.autoSave();this.toast(`Imported ${rows.length} items`)},
 
   /* ===== ADVANCED IMPORT (F35) ===== */
-  _IMP_TGT_FIELDS:['Name','Owner','Type','Start','End','Duration','Swimlane','SubSwim','Row','Predecessors','Status','StatusDate','Progress','Notes','Color','Pinned','Hidden','LabelPos','FontSize','TextColor','DateFormat','ShowDate'],
+  _IMP_TGT_FIELDS:['Name','Owner','Type','Start','End','Duration','Swimlane','SubSwim','Row','Predecessors','Status','StatusDate','Progress','Notes','Color','Pinned','Hidden','LabelPos','FontSize','TextColor','DateFormat','ShowDate','Links'],
   _IMP_ALIASES:{
     Name:['name','task name','title','item','activity','description','task'],
     Owner:['owner','assigned to','assignee','resource','responsible'],
@@ -4938,7 +5061,8 @@ const App={
     FontSize:['fontsize','font size','font_size'],
     TextColor:['textcolor','text color','text_color'],
     DateFormat:['dateformat','date format','date_format'],
-    ShowDate:['showdate','show date','show_date']
+    ShowDate:['showdate','show date','show_date'],
+    Links:['url links','links','urls','web links']
   },
   _IMP_PRESETS:{
     smartsheet:{label:'Smartsheet',extraAliases:{Name:['primary column'],End:['finish date']},sigs:{ext:[],headerPatterns:[['primary column'],['row id','predecessors']]},quirks:{predOffByOne:true}},
@@ -5371,7 +5495,7 @@ const App={
     if(!this._impData)return[];
     return this._impData.rows.map(r=>{
       const out={};
-      this._impMappings.forEach(m=>{if(m.srcIdx<r.length)out[m.tgtField]=r[m.srcIdx]||''});
+      this._impMappings.forEach(m=>{if(m.srcIdx<r.length)out[m.tgtField]=(r[m.srcIdx]||'').replace(/^'(?='*[=+\-@\t\r])/,'')});
       this._impOverloads.forEach(ov=>{
         if(!ov.tgtField||!ov.srcIdxs.length)return;
         const delims=ov.delimiters||[];const pfxs=ov.prefixes||[];
@@ -5467,6 +5591,7 @@ const App={
       if(row.TextColor)it.textColor=row.TextColor;
       if(row.DateFormat)it.dateFormat=row.DateFormat;
       if(row.ShowDate)it.showDate=/^(y|yes|true|1)$/i.test(row.ShowDate);
+      if(row.Links){const lks=[];for(const x of row.Links.split(/;\s+|\n/)){const m=x.trim().match(/^(?:(.*?):\s+)?([a-z][a-z0-9+.-]*:\/\/\S+)$/i);if(m&&!U.badUrl(m[2])&&lks.length<5){let n=m[1]||'';if(!n)try{n=new URL(m[2]).hostname.replace(/^www\./,'')}catch(e){}lks.push({name:n,url:m[2]})}}if(lks.length)it.links=lks}
       /* Swimlane resolution */
       if(row.Swimlane){
         const slBefore=this.proj.swimlanes.length;
@@ -6984,6 +7109,8 @@ const App={
         if(lk){if(it.startDate>lk)it.noEarlier=it.startDate;else{it.startDate=lk<oE?lk:oE;delete it.noEarlier}}}
       else{if(it.startDate!==oS)it.startDate=oS;it.endDate=U.addDays(oE,dayD);if(U.days(it.startDate,it.endDate)<0)it.endDate=it.startDate}
       it.duration=Math.max(1,isWork?this._countWorkingDays(it.startDate,U.addDays(it.endDate,1)):(U.days(it.startDate,it.endDate)+1));
+      /* on Auto a task ends on its last working day, as its length says: at once, not a moment later when the schedule runs */
+      if(side==='right'&&isWork&&this._auto()&&!(it.pinned&&this._new()))it.endDate=this._calcEndDate(it);
       // --- Resize date feedback (mirrors startDrag pattern) ---
       // Delta badge at cursor
       if(!tipEl){tipEl=document.createElement('div');tipEl.className='drag-delta-tip';document.body.appendChild(tipEl)}
@@ -7799,13 +7926,15 @@ const App={
 
   async exportPNG(){try{const forceWm=!this.proj.watermark&&!this._checkTier('export_clean');if(forceWm)this.proj.watermark=true;this.toast('Generating PNG…');const svg=this.buildExportSVG();if(forceWm)this.proj.watermark=false;const img=new Image();const blob=new Blob([svg],{type:'image/svg+xml'});const url=URL.createObjectURL(blob);let dpr=Math.max(3,window.devicePixelRatio||3);const origDpr=dpr;img.onload=()=>{if(!img.naturalWidth||!img.naturalHeight){this.toast('Image failed to render','error');URL.revokeObjectURL(url);return}const maxDim=16384;if(img.naturalWidth*dpr>maxDim||img.naturalHeight*dpr>maxDim){dpr=Math.floor(maxDim/Math.max(img.naturalWidth,img.naturalHeight))||1;if(dpr<origDpr)this.toast('Large timeline — reduced export resolution ('+origDpr+'× → '+dpr+'×)','info',3500)}const c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*dpr);c.height=Math.round(img.naturalHeight*dpr);const ctx=c.getContext('2d');if(!ctx){this.toast('Canvas too large to export','error');URL.revokeObjectURL(url);return}ctx.scale(dpr,dpr);ctx.drawImage(img,0,0);c.toBlob(b=>{if(!b){this.toast('Render failed','error');URL.revokeObjectURL(url);return}const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=(this.proj.name||'timeline')+'.png';a.click();URL.revokeObjectURL(a.href);this.toast('PNG exported!')},'image/png')};img.onerror=()=>{this.toast('PNG generation failed','error');URL.revokeObjectURL(url)};img.src=url}catch(err){this.toast('PNG export not supported','error')}},
 
+  /* Rows as text for a spreadsheet. Text that a spreadsheet would run as a formula gets a ' in front; import takes it off again. */
+  _sheetText(rows,sep){return rows.map(r=>r.map(c=>{c=String(c??'');if(/^'*[=+\-@\t\r]/.test(c)&&!/^[+-]?\d+(\.\d+)?$/.test(c))c="'"+c;return`"${c.replace(/"/g,'""')}"`}).join(sep)).join('\n')},
   exportDataCSV(){
     if(!this._checkTier('csv_export')){this._gateToast('CSV Export');return}
-    const p=this.proj,rows=[['Name','Owner','Type','Start','End','Duration','Swimlane','Row','Color','Progress','Pinned','Hidden','Notes','Predecessors','Predecessor Names','Status','StatusDate','URL Links']];
+    const p=this.proj,rows=[['Name','Owner','Type','Start','End','Duration','Swimlane','Row','Color','Progress','Pinned','Hidden','Notes','Predecessors','Predecessor Names','Status','StatusDate','URL Links','SubSwim']];
     const at=new Map();for(const sl of p.swimlanes)for(const it of p.items)if(it.swimlaneId===sl.id)at.set(it.id,at.size+1);
     for(const sl of p.swimlanes){for(const it of p.items.filter(i=>i.swimlaneId===sl.id)){
-      const sd=this._getStatusDef(it.status);rows.push([it.name,it.owner||'',it.type,it.type==='milestone'?it.date:it.startDate,it.endDate||'',it.duration||'',sl.name,it.subRow||0,it.color,it.progress||0,it.pinned?'Y':'N',it.hidden?'Y':'N',it.notes||'',this._fmtPredRows(it,at),this._fmtPreds(it),sd?sd.name:'',it.statusDate||'',(it.links||[]).map(lk=>lk.url).join('; ')])}}
-    const csv=rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
+      const sd=this._getStatusDef(it.status);rows.push([it.name,it.owner||'',it.type,it.type==='milestone'?it.date:it.startDate,it.endDate||'',it.duration||'',sl.name,it.subRow||0,it.color,it.progress||0,it.pinned?'Y':'N',it.hidden?'Y':'N',it.notes||'',this._fmtPredRows(it,at),this._fmtPreds(it),sd?sd.name:'',it.statusDate||'',(it.links||[]).map(lk=>lk.url).join('; '),sl.subSwimlanes?.find(s=>s.id===it.subSwimId)?.name||''])}}
+    const csv=this._sheetText(rows,',');
     const b=new Blob([csv],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=(this.proj.name||'timeline')+'.csv';a.click();URL.revokeObjectURL(a.href);this.toast('CSV exported!')
   },
 
@@ -7828,10 +7957,9 @@ const App={
     const at=new Map(p.items.map((it,i)=>[it.id,i+1]));
     const getVal=(it,col)=>{const sl=this.gs(it.swimlaneId);switch(col){case'Name':return it.name;case'Owner':return it.owner||'';case'Type':return it.type;case'Start':return it.type==='milestone'?it.date:it.startDate;case'End':return it.endDate||'';case'Duration':return it.duration||'';case'Swimlane':return sl?.name||'';case'SubSwim':const ss=sl?.subSwimlanes?.find(s=>s.id===it.subSwimId);return ss?.name||'';case'Row':return it.subRow||0;case'Color':return it.color;case'Progress':return it.progress||0;case'Pinned':return it.pinned?'Y':'N';case'Hidden':return it.hidden?'Y':'N';case'Notes':return it.notes||'';case'Predecessors':return this._fmtPredRows(it,at);case'Predecessor Names':return this._fmtPreds(it);case'Status':const sd=this._getStatusDef(it.status);return sd?sd.name:'';case'StatusDate':return it.statusDate||'';case'LabelPos':return it.labelPosition;case'FontSize':return it.fontSize||0;case'TextColor':return it.textColor||'';case'DateFormat':return it.dateFormat||'';case'ShowDate':return it.showDate!==false?'Y':'N';case'URL Links':return(it.links||[]).map(lk=>lk.name?lk.name+': '+lk.url:lk.url).join('; ');default:return''}};
     const rows=[cols];p.items.forEach(it=>rows.push(cols.map(c=>getVal(it,c))));
-    const csv=rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join('\t')).join('\n');
     document.getElementById('data-export-modal').classList.add('hidden');
-    if(target==='clipboard'){navigator.clipboard.writeText(csv).then(()=>this.toast('Copied to clipboard!')).catch(()=>this.toast('Copy failed','error'))}
-    else{const b=new Blob([csv.replace(/\t/g,',')],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=(p.name||'data')+'.csv';a.click();URL.revokeObjectURL(a.href);this.toast('Exported!')}
+    if(target==='clipboard'){navigator.clipboard.writeText(this._sheetText(rows,'\t')).then(()=>this.toast('Copied to clipboard!')).catch(()=>this.toast('Copy failed','error'))}
+    else{const b=new Blob([this._sheetText(rows,',')],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=(p.name||'data')+'.csv';a.click();URL.revokeObjectURL(a.href);this.toast('Exported!')}
   },
 
   /* Help Modal */
@@ -8434,7 +8562,7 @@ document.addEventListener('DOMContentLoaded',()=>App.init());
 const LiveLoader={
   /* The same in every file of FILES (tests/live/test_live_build.js checks). Change it whenever one of them changes: a page
      that was open during an update then asks for a reload instead of mixing old and new parts. */
-  BUILD:'2026-12-31b',
+  BUILD:'2027-01-01a',
   HOSTS_LIVE:['app.timelinestudio.io'],
   /* Work with an AI. Empty AI_HOSTS and push to take it out of the public app; live editing stays.
      (To stop only the connector, at once: variable PAUSED = 1 on the Worker timeline-studio-ai.) */
