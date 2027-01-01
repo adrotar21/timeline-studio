@@ -905,3 +905,10 @@ body.theme-light .toggle-slider::after{background:#fff;box-shadow:0 1px 3px rgba
 .pres-toolbar.pres-near-bottom .pres-btn[data-key]::after{display:none}
 .pres-toolbar.pres-near-bottom .pres-hint,.pres-toolbar.pres-near-bottom .pres-opts{display:none}
 .uns-row{display:flex;align-items:center;gap:6px;padding:9px 0;border-top:1px solid var(--brd)}.uns-row>div{flex:1;min-width:0}.uns-row b,.uns-row small{display:block;overflow:hidden;text-overflow:ellipsis}.uns-row b{white-space:nowrap}.uns-row small{color:var(--tx2);margin-top:2px}.uns-row .btn{flex:none}
+
+/* Safari draws its own white dropdown and ignores the background, so nearly white text on it can't be read. Only Safari gets this: a plain box in our colors with its own arrow. */
+@supports (background:-webkit-named-image(i)){
+  select:not([multiple]){-webkit-appearance:none;appearance:none;padding-right:16px!important;background-repeat:no-repeat!important;background-position:right 5px center!important;background-size:7px 5px!important;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 5'%3E%3Cpath d='M0 0h7L3.5 5z' fill='%238899aa'/%3E%3C/svg%3E")!important}
+  select:not([multiple]):not(.toolbar-select):not(.sl-fmt-select):not(.form-input):not(.filter-input):not(.dt-sel):not(.dep-chip-type){background-color:var(--bg2);color:var(--tx1)}
+}

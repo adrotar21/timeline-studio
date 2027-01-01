@@ -4435,7 +4435,7 @@ const App={
     else this.proj.swimlanes.push({id:U.id(),name,color,height:120,subSwimlanes:subs,collapsed:'expanded',fontSize:fs,links:slLinks});
     document.getElementById('sw-modal').classList.add('hidden');this.sched();this.autoSave()
   },
-  delSwM(){if(!this._esl||!confirm(`Delete "${this._esl.name}"?`))return;this.snap();const sid=this._esl.id;this.proj.items=this.proj.items.filter(i=>i.swimlaneId!==sid);this.proj.swimlanes=this.proj.swimlanes.filter(s=>s.id!==sid);document.getElementById('sw-modal').classList.add('hidden');this.sched();this.autoSave()},
+  delSwM(){if(!this._esl||!confirm(`Delete "${this._esl.name}"?`))return;this.snap();const sid=this._esl.id,gone=new Set(this.proj.items.filter(i=>i.swimlaneId===sid).map(i=>i.id));this.proj.items=this.proj.items.filter(i=>!gone.has(i.id));this.proj.items.forEach(i=>{if((i.deps||[]).some(d=>gone.has(this.depId(d))))i.deps=i.deps.filter(d=>!gone.has(this.depId(d)))});this.sel=this.sel.filter(id=>!gone.has(id));if(this.editItem&&gone.has(this.editItem.id))this.closePanel();this.proj.swimlanes=this.proj.swimlanes.filter(s=>s.id!==sid);document.getElementById('sw-modal').classList.add('hidden');this.sched();this.autoSave()},
   reorderSw(dir){
     if(!this._esl)return;const idx=this.proj.swimlanes.indexOf(this._esl);
     const ni=idx+dir;if(ni<0||ni>=this.proj.swimlanes.length)return;
@@ -5038,7 +5038,7 @@ const App={
   doPaste(){const rows=this.parsePaste(this.$.paste_ta.value);if(!rows.length){this.toast('No valid data','error');return}if(!this._checkLimit('items')){this._limitToast('items');return}this.snap();const tgt=this.$.paste_sw.value;rows.forEach((r,i)=>{const it={id:U.id(),type:r.type,name:r.name,swimlaneId:tgt,subSwimId:'',subRow:i%3,color:COLORS[i%COLORS.length],iconType:'triangle',labelPosition:'right',showDate:true,showDuration:false,showOwner:false,durationFmt:'days',showStartDate:false,showEndDate:false,textColor:'',edgeTextColor:'',dateFormat:'',deps:[],progress:0,pinned:this._startPinned(),hidden:false,duration:null,fontSize:0,owner:'',notes:'',status:'',statusDate:'',vLine:{enabled:false,style:'dashed',color:'#999999',direction:'both',extent:'swim'},links:[]};if(r.type==='milestone')it.date=r.date;else{it.startDate=r.startDate;it.endDate=r.endDate;it.durMode='cal';it.duration=U.days(r.startDate,r.endDate)+1}this.proj.items.push(it)});if(this.proj.autoRange)this.autoRange();document.getElementById('paste-modal').classList.add('hidden');this.sched();this.autoSave();this.toast(`Imported ${rows.length} items`)},
 
   /* ===== ADVANCED IMPORT (F35) ===== */
-  _IMP_TGT_FIELDS:['Name','Owner','Type','Start','End','Duration','Swimlane','SubSwim','Row','Predecessors','Status','StatusDate','Progress','Notes','Color','Pinned','Hidden','LabelPos','FontSize','TextColor','DateFormat','ShowDate'],
+  _IMP_TGT_FIELDS:['Name','Owner','Type','Start','End','Duration','Swimlane','SubSwim','Row','Predecessors','Status','StatusDate','Progress','Notes','Color','Pinned','Hidden','LabelPos','FontSize','TextColor','DateFormat','ShowDate','Links'],
   _IMP_ALIASES:{
     Name:['name','task name','title','item','activity','description','task'],
     Owner:['owner','assigned to','assignee','resource','responsible'],
@@ -5061,7 +5061,8 @@ const App={
     FontSize:['fontsize','font size','font_size'],
     TextColor:['textcolor','text color','text_color'],
     DateFormat:['dateformat','date format','date_format'],
-    ShowDate:['showdate','show date','show_date']
+    ShowDate:['showdate','show date','show_date'],
+    Links:['url links','links','urls','web links']
   },
   _IMP_PRESETS:{
     smartsheet:{label:'Smartsheet',extraAliases:{Name:['primary column'],End:['finish date']},sigs:{ext:[],headerPatterns:[['primary column'],['row id','predecessors']]},quirks:{predOffByOne:true}},
@@ -5494,7 +5495,7 @@ const App={
     if(!this._impData)return[];
     return this._impData.rows.map(r=>{
       const out={};
-      this._impMappings.forEach(m=>{if(m.srcIdx<r.length)out[m.tgtField]=r[m.srcIdx]||''});
+      this._impMappings.forEach(m=>{if(m.srcIdx<r.length)out[m.tgtField]=(r[m.srcIdx]||'').replace(/^'(?='*[=+\-@\t\r])/,'')});
       this._impOverloads.forEach(ov=>{
         if(!ov.tgtField||!ov.srcIdxs.length)return;
         const delims=ov.delimiters||[];const pfxs=ov.prefixes||[];
@@ -5590,6 +5591,7 @@ const App={
       if(row.TextColor)it.textColor=row.TextColor;
       if(row.DateFormat)it.dateFormat=row.DateFormat;
       if(row.ShowDate)it.showDate=/^(y|yes|true|1)$/i.test(row.ShowDate);
+      if(row.Links){const lks=[];for(const x of row.Links.split(/;\s+|\n/)){const m=x.trim().match(/^(?:(.*?):\s+)?([a-z][a-z0-9+.-]*:\/\/\S+)$/i);if(m&&!U.badUrl(m[2])&&lks.length<5){let n=m[1]||'';if(!n)try{n=new URL(m[2]).hostname.replace(/^www\./,'')}catch(e){}lks.push({name:n,url:m[2]})}}if(lks.length)it.links=lks}
       /* Swimlane resolution */
       if(row.Swimlane){
         const slBefore=this.proj.swimlanes.length;
@@ -7107,6 +7109,8 @@ const App={
         if(lk){if(it.startDate>lk)it.noEarlier=it.startDate;else{it.startDate=lk<oE?lk:oE;delete it.noEarlier}}}
       else{if(it.startDate!==oS)it.startDate=oS;it.endDate=U.addDays(oE,dayD);if(U.days(it.startDate,it.endDate)<0)it.endDate=it.startDate}
       it.duration=Math.max(1,isWork?this._countWorkingDays(it.startDate,U.addDays(it.endDate,1)):(U.days(it.startDate,it.endDate)+1));
+      /* on Auto a task ends on its last working day, as its length says: at once, not a moment later when the schedule runs */
+      if(side==='right'&&isWork&&this._auto()&&!(it.pinned&&this._new()))it.endDate=this._calcEndDate(it);
       // --- Resize date feedback (mirrors startDrag pattern) ---
       // Delta badge at cursor
       if(!tipEl){tipEl=document.createElement('div');tipEl.className='drag-delta-tip';document.body.appendChild(tipEl)}
@@ -7922,13 +7926,15 @@ const App={
 
   async exportPNG(){try{const forceWm=!this.proj.watermark&&!this._checkTier('export_clean');if(forceWm)this.proj.watermark=true;this.toast('Generating PNG…');const svg=this.buildExportSVG();if(forceWm)this.proj.watermark=false;const img=new Image();const blob=new Blob([svg],{type:'image/svg+xml'});const url=URL.createObjectURL(blob);let dpr=Math.max(3,window.devicePixelRatio||3);const origDpr=dpr;img.onload=()=>{if(!img.naturalWidth||!img.naturalHeight){this.toast('Image failed to render','error');URL.revokeObjectURL(url);return}const maxDim=16384;if(img.naturalWidth*dpr>maxDim||img.naturalHeight*dpr>maxDim){dpr=Math.floor(maxDim/Math.max(img.naturalWidth,img.naturalHeight))||1;if(dpr<origDpr)this.toast('Large timeline — reduced export resolution ('+origDpr+'× → '+dpr+'×)','info',3500)}const c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*dpr);c.height=Math.round(img.naturalHeight*dpr);const ctx=c.getContext('2d');if(!ctx){this.toast('Canvas too large to export','error');URL.revokeObjectURL(url);return}ctx.scale(dpr,dpr);ctx.drawImage(img,0,0);c.toBlob(b=>{if(!b){this.toast('Render failed','error');URL.revokeObjectURL(url);return}const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=(this.proj.name||'timeline')+'.png';a.click();URL.revokeObjectURL(a.href);this.toast('PNG exported!')},'image/png')};img.onerror=()=>{this.toast('PNG generation failed','error');URL.revokeObjectURL(url)};img.src=url}catch(err){this.toast('PNG export not supported','error')}},
 
+  /* Rows as text for a spreadsheet. Text that a spreadsheet would run as a formula gets a ' in front; import takes it off again. */
+  _sheetText(rows,sep){return rows.map(r=>r.map(c=>{c=String(c??'');if(/^'*[=+\-@\t\r]/.test(c)&&!/^[+-]?\d+(\.\d+)?$/.test(c))c="'"+c;return`"${c.replace(/"/g,'""')}"`}).join(sep)).join('\n')},
   exportDataCSV(){
     if(!this._checkTier('csv_export')){this._gateToast('CSV Export');return}
-    const p=this.proj,rows=[['Name','Owner','Type','Start','End','Duration','Swimlane','Row','Color','Progress','Pinned','Hidden','Notes','Predecessors','Predecessor Names','Status','StatusDate','URL Links']];
+    const p=this.proj,rows=[['Name','Owner','Type','Start','End','Duration','Swimlane','Row','Color','Progress','Pinned','Hidden','Notes','Predecessors','Predecessor Names','Status','StatusDate','URL Links','SubSwim']];
     const at=new Map();for(const sl of p.swimlanes)for(const it of p.items)if(it.swimlaneId===sl.id)at.set(it.id,at.size+1);
     for(const sl of p.swimlanes){for(const it of p.items.filter(i=>i.swimlaneId===sl.id)){
-      const sd=this._getStatusDef(it.status);rows.push([it.name,it.owner||'',it.type,it.type==='milestone'?it.date:it.startDate,it.endDate||'',it.duration||'',sl.name,it.subRow||0,it.color,it.progress||0,it.pinned?'Y':'N',it.hidden?'Y':'N',it.notes||'',this._fmtPredRows(it,at),this._fmtPreds(it),sd?sd.name:'',it.statusDate||'',(it.links||[]).map(lk=>lk.url).join('; ')])}}
-    const csv=rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
+      const sd=this._getStatusDef(it.status);rows.push([it.name,it.owner||'',it.type,it.type==='milestone'?it.date:it.startDate,it.endDate||'',it.duration||'',sl.name,it.subRow||0,it.color,it.progress||0,it.pinned?'Y':'N',it.hidden?'Y':'N',it.notes||'',this._fmtPredRows(it,at),this._fmtPreds(it),sd?sd.name:'',it.statusDate||'',(it.links||[]).map(lk=>lk.url).join('; '),sl.subSwimlanes?.find(s=>s.id===it.subSwimId)?.name||''])}}
+    const csv=this._sheetText(rows,',');
     const b=new Blob([csv],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=(this.proj.name||'timeline')+'.csv';a.click();URL.revokeObjectURL(a.href);this.toast('CSV exported!')
   },
 
@@ -7951,10 +7957,9 @@ const App={
     const at=new Map(p.items.map((it,i)=>[it.id,i+1]));
     const getVal=(it,col)=>{const sl=this.gs(it.swimlaneId);switch(col){case'Name':return it.name;case'Owner':return it.owner||'';case'Type':return it.type;case'Start':return it.type==='milestone'?it.date:it.startDate;case'End':return it.endDate||'';case'Duration':return it.duration||'';case'Swimlane':return sl?.name||'';case'SubSwim':const ss=sl?.subSwimlanes?.find(s=>s.id===it.subSwimId);return ss?.name||'';case'Row':return it.subRow||0;case'Color':return it.color;case'Progress':return it.progress||0;case'Pinned':return it.pinned?'Y':'N';case'Hidden':return it.hidden?'Y':'N';case'Notes':return it.notes||'';case'Predecessors':return this._fmtPredRows(it,at);case'Predecessor Names':return this._fmtPreds(it);case'Status':const sd=this._getStatusDef(it.status);return sd?sd.name:'';case'StatusDate':return it.statusDate||'';case'LabelPos':return it.labelPosition;case'FontSize':return it.fontSize||0;case'TextColor':return it.textColor||'';case'DateFormat':return it.dateFormat||'';case'ShowDate':return it.showDate!==false?'Y':'N';case'URL Links':return(it.links||[]).map(lk=>lk.name?lk.name+': '+lk.url:lk.url).join('; ');default:return''}};
     const rows=[cols];p.items.forEach(it=>rows.push(cols.map(c=>getVal(it,c))));
-    const csv=rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join('\t')).join('\n');
     document.getElementById('data-export-modal').classList.add('hidden');
-    if(target==='clipboard'){navigator.clipboard.writeText(csv).then(()=>this.toast('Copied to clipboard!')).catch(()=>this.toast('Copy failed','error'))}
-    else{const b=new Blob([csv.replace(/\t/g,',')],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=(p.name||'data')+'.csv';a.click();URL.revokeObjectURL(a.href);this.toast('Exported!')}
+    if(target==='clipboard'){navigator.clipboard.writeText(this._sheetText(rows,'\t')).then(()=>this.toast('Copied to clipboard!')).catch(()=>this.toast('Copy failed','error'))}
+    else{const b=new Blob([this._sheetText(rows,',')],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=(p.name||'data')+'.csv';a.click();URL.revokeObjectURL(a.href);this.toast('Exported!')}
   },
 
   /* Help Modal */
