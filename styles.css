@@ -904,3 +904,4 @@ body.theme-light .toggle-slider::after{background:#fff;box-shadow:0 1px 3px rgba
 .pres-exit-no:hover{background:rgba(255,255,255,.25)}
 .pres-toolbar.pres-near-bottom .pres-btn[data-key]::after{display:none}
 .pres-toolbar.pres-near-bottom .pres-hint,.pres-toolbar.pres-near-bottom .pres-opts{display:none}
+.uns-row{display:flex;align-items:center;gap:6px;padding:9px 0;border-top:1px solid var(--brd)}.uns-row>div{flex:1;min-width:0}.uns-row b,.uns-row small{display:block;overflow:hidden;text-overflow:ellipsis}.uns-row b{white-space:nowrap}.uns-row small{color:var(--tx2);margin-top:2px}.uns-row .btn{flex:none}
