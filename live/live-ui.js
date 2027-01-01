@@ -252,7 +252,7 @@ function hookApp(){
   if(L.hooked)return;L.hooked=true;
   for(const k of['sched','snap','undo','redo','autoSave','markDirty','markClean','saveFile','openFile','newProjAct','_openFromMRU','_openInNewTab','_tryReconnect','_updateFileIndicator','renderTL','renderDT','showSwM','saveSwM','showSettings','applySettings','togglePresMode','_packProj','autoRange','shareProject','_docTitle','showModal','renderPanel','renderBulkPanel','_startLockedDragDetect','_toggleMRU','_renderEmptyPanel',...EDITS])O[k]=App[k];
   for(const k of EDITS){const f=App[k];App[k]=function(...a){if(ro()){deny();return}return f.apply(App,a)}}
-  App._shareMode=true;App._fileHandle=null;App._storedHandle=null;App._fileLastModified=0;App._unsaved=false;
+  App._shareMode=true;App._fileHandle=null;App._storedHandle=null;App._fileBase='';App._doc++;App._unsaved=false;
   App.$.unsaved_dot.classList.add('hidden');
   App.sched=function(tl,dt){if(ro()&&L.base&&L.started&&M().drifted(L.base))putBack();O.sched.call(App,tl,dt);pushSoon();if(L.selKey!==App.sel.join())here()};
   App.autoSave=()=>{pushSoon();saveView()};
@@ -722,7 +722,7 @@ function share(forAI){
   f.append(btn('btn btn-secondary','Cancel',closeDialog),go);go.focus();
 }
 async function create(){
-  if(!App._shareMode){try{localStorage.setItem('tls3',JSON.stringify(App.proj));localStorage.setItem('tls3_saveTime',String(Date.now()))}catch(e){}}
+  if(!App._shareMode)await Docs.save(); // your own timeline stays in this browser as it is now
   const copy=U.deep(App.proj);for(const k of Object.keys(copy))if(k[0]==='_')delete copy[k];copy.defaultFolder='';if(!copy.people)copy.people={};
   const room=LiveCrypto.token(16),key=LiveCrypto.token(32),admin=LiveCrypto.token(32);
   const model=new LiveModel(),view=(()=>{const keep=App.proj;App.proj=copy;try{return personalView()}finally{App.proj=keep}})();
@@ -887,7 +887,7 @@ function restore(m,at){
 }
 
 /* A page opened before an update loads these files later. If its own part is older, it has to be reloaded first. */
-const BUILD='2026-12-31a';
+const BUILD='2026-12-31b';
 const fresh=f=>(...a)=>{
   if(typeof LiveLoader==='undefined'||LiveLoader.BUILD===BUILD)return f(...a);
   if(f===open){try{if(!sessionStorage.getItem('tls3_reloaded')){sessionStorage.setItem('tls3_reloaded','1');location.reload();return}}catch(e){}}
