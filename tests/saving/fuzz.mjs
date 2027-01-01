@@ -17,7 +17,7 @@ const run=async i=>{let s=seed0*1000+i;const rnd=n=>{s=(s*1103515245+12345)&0x7f
  const fresh=async()=>{const p=await w.tab(c);const t={p,name:'T'+ ++n,items:[],file:'',dirty:false,seen:0};await start(p,t.name);T.push(t);return t};
  await fresh();await fresh();
  for(let j=0;j<steps;j++){const t=T[rnd(T.length)],op=['add','add','add','save','save','reload','discard','new','open','dup','close','fresh','outside','quick','undo','twice'][rnd(16)];done[op]=(done[op]||0)+1;log.push(op+' '+T.indexOf(t));
-  if(!['reload','discard','dup','outside','new','open'].includes(op))t.copy=false;
+  if(['add','quick','undo','save','twice'].includes(op))t.copy=false;
   try{
    if(op==='add'){const x='x'+ ++k;await add(t.p,x,500);t.items.push(x);t.dirty=true}
    else if(op==='quick'){const x='x'+ ++k;await add(t.p,x,0);t.items.push(x);t.dirty=true;await t.p.reload();await w.ready(t.p)}

@@ -16,6 +16,7 @@ node e_down.mjs      # daily limit reached, switched off, unreachable; which cop
 node e_abuse.mjs     # calls that skip the app: floods, oversize, bulk creation, clean-up
 node e_hostile.mjs   # attacks inside timelines, live and in copy links
 node e_solo.mjs      # old version against new, on five kinds of timeline
+node e_own.mjs       # your own timeline and its file, while one is live
 node e_file.mjs      # a downloaded copy opened from disk
 node e_github.mjs    # the GitHub Pages copy and the public app at their real addresses: plans, payments, live editing (needs openssl)
 ```

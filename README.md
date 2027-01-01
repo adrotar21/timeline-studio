@@ -36,7 +36,7 @@ Timeline Studio lives in the same space as Office Timeline Pro (~$149/yr), but w
 
 That's it. No terminal. No package manager. No account.
 
-> **Session recovery:** Your work is automatically saved to your browser's local storage, so if you accidentally close the tab you won't lose anything. Use **File > Save** to write a `.tlproj` file to disk -- once you've saved, re-saving overwrites the same file. You choose the location.
+> **Session recovery:** Your browser keeps a backup of every timeline while you work, one per tab. If you close a tab or open something else before saving, the timeline stays under **File > Unsaved timelines** for 30 days. It is all on your own computer. Use **File > Save** to write a `.tlproj` file to disk -- once you've saved, re-saving overwrites the same file. You choose the location.
 
 > **Fonts:** The app loads [DM Sans](https://fonts.google.com/specimen/DM+Sans) and [JetBrains Mono](https://fonts.google.com/specimen/JetBrains+Mono) from Google Fonts for best appearance, but works fine offline with system font fallback.
 
