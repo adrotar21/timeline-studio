@@ -3,7 +3,7 @@
 import * as pw from 'playwright-core';import {spawn,execFile} from 'child_process';import fs from 'fs';import os from 'os';import path from 'path';import {fileURLToPath} from 'url';
 import {serve} from '../serve.mjs';
 const HERE=path.dirname(fileURLToPath(import.meta.url)),ROOT=process.env.APP||path.resolve(HERE,'../../..'),CH=process.env.BROWSER||'chrome',PORT=8300;
-const wait=ms=>new Promise(r=>setTimeout(r,ms)),DIR=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'tls-disk-')),F=n=>path.join(DIR,n);
+const wait=ms=>new Promise(r=>setTimeout(r,ms)),/* not the temporary folder: browsers refuse to save there */DIR=(d=>{fs.mkdirSync(d,{recursive:true});return fs.mkdtempSync(path.join(d,'tls-disk-'))})(path.join(os.homedir(),'Documents')),F=n=>path.join(DIR,n);
 const PS=['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(HERE,'disk.ps1')];
 const ps=(...a)=>new Promise(r=>execFile('powershell',[...PS,...a],{timeout:60000},(e,o,x)=>r((String(o).trim()+(e?' !'+String(x||e.message).trim().split('\n')[0]:'')).trim())));
 /* another program opens the file, and lets go after ms */
@@ -22,7 +22,7 @@ const saved=async(p,ms=6000)=>{for(let t=0;t<ms;t+=150){if(!(await see(p)).unsav
 const disk=f=>{try{const q=JSON.parse(fs.readFileSync(f,'utf8'));return q.name+': '+q.items.map(i=>i.name).join()}catch(e){return e.code||'not a timeline: '+e.message.slice(0,40)}};
 const change=(f,x)=>{const q=JSON.parse(fs.readFileSync(f,'utf8'));q.items.push({...q.items[0],id:x,name:x});return JSON.stringify(q,null,2)};
 /* a new timeline saved to a real file through the real window */
-const made=async(c,n,f=F(n+'.tlproj'))=>{const p=await tab(c);await start(p,n);await add(p,'a1');await key(p);const d=await ps('dialog',f);if(!/^(ok|replaced)/.test(d))throw Error('file window: '+d);if(!await saved(p))throw Error('not saved: '+await asks(p,300));if(!fs.existsSync(f))throw Error('saved somewhere else: '+JSON.stringify(await see(p)));return[p,f]};
+const made=async(c,n,f=F(n+'.tlproj'))=>{const p=await tab(c);await start(p,n);await add(p,'a1');await key(p);const d=await ps('dialog',f);if(!/^(ok|replaced)/.test(d))throw Error('file window: '+d);if(!await saved(p))throw Error('not saved: '+await asks(p,300)+' '+(await ps('windows')).replace(/\r?\n/g,' ; '));if(!fs.existsSync(f))throw Error('saved somewhere else: '+JSON.stringify(await see(p)));return[p,f]};
 let bad=0,n=0,skipped=0;const t=(what,got,want=true)=>{n++;if(got!==want){bad++;console.log('   ✗ '+what+': got "'+got+'", should be "'+want+'"')}};
 const only=process.argv[2]?new RegExp(process.argv[2]):null,rows=[],row=(name,f)=>{if(!only||only.test(name))rows.push([name,f])};
 
