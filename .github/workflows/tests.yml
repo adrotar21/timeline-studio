@@ -52,3 +52,18 @@ jobs:
       - if: matrix.browser == 'chrome' || matrix.browser == 'chromium'
         run: node tests/saving/fuzz.mjs $GITHUB_RUN_NUMBER 40
         env: {BROWSER: '${{ matrix.browser }}'}
+  disk:
+    name: Real files (${{ matrix.browser }}, windows)
+    strategy:
+      fail-fast: false
+      matrix: {browser: [chrome, msedge]}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: npm install --no-save --no-package-lock --ignore-scripts playwright-core@$env:PLAYWRIGHT
+      - run: node tests/saving/windows/disk.mjs
+        env: {BROWSER: '${{ matrix.browser }}'}
