@@ -11,13 +11,6 @@ const look=async(e,b64)=>{
   const lin=v=>{v/=255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)},L=c=>.2126*lin(c[0])+.7152*lin(c[1])+.0722*lin(c[2]),a=L(bg),z=L(tx);
   return[(Math.max(a,z)+.05)/(Math.min(a,z)+.05),document.body.className.trim()+' '+e.id+', text '+tx.join(' ')+' on '+bg.join(' ')];
 };
-/* in the page: take our Safari style out, to see what Safari does by itself */
-const without=()=>{
-  if(!CSS.supports('background:-webkit-named-image(i)'))return false;
-  for(const s of document.styleSheets){let l;try{l=s.cssRules}catch(e){continue}
-    for(let i=l.length-1;i>=0;i--)if(l[i] instanceof CSSSupportsRule&&l[i].conditionText.includes('named-image')){s.deleteRule(i);return true}}
-  return false;
-};
 export const rows={
   async 'D50 dropdowns can be read'(w,t){
     const p=await w.tab(await w.ctx());await start(p,'A');await add(p,'a1');await p.evaluate(()=>{App.openPanel(App.proj.items[0])});await wait(400);
@@ -28,6 +21,5 @@ export const rows={
       }
       l.sort((a,b)=>a[0]-b[0]);return{c:Math.round(l[0][0]*10)/10,where:l[0][1],n:l.length}};
     const r=await worst();t('contrast of at least 4.5 ('+r.n+' looked at, worst: '+r.where+')',r.c>=4.5||r.c);
-    if(await p.evaluate(without)){const o=await worst();console.log('  (Safari without our style: contrast '+o.c+', '+o.where+')')}
   },
 };

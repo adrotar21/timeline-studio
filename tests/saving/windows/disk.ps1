@@ -6,29 +6,38 @@ Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 Add-Type @'
 using System;using System.Runtime.InteropServices;using System.Collections.Generic;using System.Text;
 public static class Win{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll")]static extern int GetClassName(IntPtr h,StringBuilder s,int n);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr h,StringBuilder s,int n);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);
+[DllImport("user32.dll")]static extern bool EnumChildWindows(IntPtr p,P f,IntPtr l);[DllImport("user32.dll")]static extern int GetDlgCtrlID(IntPtr h);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr SendMessage(IntPtr h,int m,IntPtr w,string l);[DllImport("user32.dll")]static extern bool PostMessage(IntPtr h,int m,IntPtr w,IntPtr l);[DllImport("user32.dll")]static extern IntPtr GetDlgItem(IntPtr h,int id);[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);
+public static List<string> Kids(IntPtr p){var r=new List<string>();EnumChildWindows(p,(h,l)=>{var c=new StringBuilder(200);var t=new StringBuilder(300);GetClassName(h,c,200);GetWindowText(h,t,300);r.Add(h.ToInt64()+"|"+c+"|"+GetDlgCtrlID(h)+"|"+IsWindowVisible(h)+"|"+t);return true;},IntPtr.Zero);return r;}
+public static void Text(IntPtr h,string s){SendMessage(h,0x000C,IntPtr.Zero,s);}
+public static void Command(IntPtr d,int id){PostMessage(d,0x0111,new IntPtr(id),GetDlgItem(d,id));}
 public static List<string> All(){var r=new List<string>();EnumWindows((h,l)=>{if(IsWindowVisible(h)){var c=new StringBuilder(200);var t=new StringBuilder(300);GetClassName(h,c,200);GetWindowText(h,t,300);r.Add(h.ToInt64()+"|"+c+"|"+t);}return true;},IntPtr.Zero);return r;}}
 '@
 $AE=[System.Windows.Automation.AutomationElement];$TS=[System.Windows.Automation.TreeScope]
 function Cond($p,$v){New-Object System.Windows.Automation.PropertyCondition($p,$v)}
-function Dialogs{[Win]::All()|?{$_ -match '^\d+\|#32770\|'}|%{$AE::FromHandle([IntPtr][int64]($_.Split('|')[0]))}}
 function Press($el){($el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()}
 switch($do){
   'windows'{[Win]::All()}
   # the real Save or Open window: put a path in and press its button. c=cancel presses Cancel
   'dialog'{
+    $seen=''
     for($i=0;$i -lt 60;$i++){
-      foreach($d in @(Dialogs)){
-        $box=$null;foreach($id in '1001','1148'){$n=$d.FindAll($TS::Descendants,(Cond $AE::AutomationIdProperty $id));foreach($x in $n){if($x.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit){$box=$x}}}
+      foreach($w in @([Win]::All()|?{$_ -match '^\d+\|#32770\|'})){
+        $h=[IntPtr][int64]($w.Split('|')[0]);$kids=@([Win]::Kids($h));$seen=$w+' has '+($kids -join ' , ')
+        $box=$kids|?{$_ -match '^\d+\|Edit\|(1001|1148)\|True'}|select -First 1
         if(-not $box){continue}
-        if($b -eq 'cancel'){Press ($d.FindFirst($TS::Descendants,(Cond $AE::AutomationIdProperty '2')));'cancelled';exit}
-        ($box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)).SetValue($a);Start-Sleep -Milliseconds 300
-        $ok=$d.FindAll($TS::Descendants,(Cond $AE::AutomationIdProperty '1'))|?{$_.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit}|select -First 1
-        Press $ok
+        if($b -eq 'cancel'){[Win]::Command($h,2);'cancelled';exit}
+        Start-Sleep -Milliseconds 400;[Win]::Text([IntPtr][int64]($box.Split('|')[0]),$a);Start-Sleep -Milliseconds 300;[Win]::Command($h,1)
         # "already exists, replace it?"
-        for($k=0;$k -lt 12;$k++){Start-Sleep -Milliseconds 250;$yes=$null;foreach($e in @(Dialogs)){$yes=$e.FindFirst($TS::Descendants,(Cond $AE::AutomationIdProperty 'CommandButton_6'));if($yes){break}};if($yes){Press $yes;'replaced';exit};if(-not @(Dialogs).Count){break}}
+        for($k=0;$k -lt 24;$k++){Start-Sleep -Milliseconds 250
+          $now=@([Win]::All()|?{$_ -match '^\d+\|#32770\|'});if(-not $now.Count){break}
+          $ask=$now|?{[int64]($_.Split('|')[0]) -ne $h.ToInt64()}|select -First 1
+          if($ask){$q=[IntPtr][int64]($ask.Split('|')[0]);[void][Win]::SetForegroundWindow($q);Start-Sleep -Milliseconds 200
+            $yes=$AE::FromHandle($q).FindFirst($TS::Descendants,(Cond $AE::NameProperty 'Yes'));if($yes){Press $yes}else{(New-Object -ComObject WScript.Shell).SendKeys('%y')}
+            for($m=0;$m -lt 20;$m++){Start-Sleep -Milliseconds 200;if(-not @([Win]::All()|?{$_ -match '^\d+\|#32770\|'}).Count){'replaced';exit}};'question stays: '+$ask;exit 1}}
+        if(@([Win]::All()|?{$_ -match '^\d+\|#32770\|'}).Count){'window stays: '+$seen;exit 1}
         'ok';exit}
       Start-Sleep -Milliseconds 250}
-    'no window: '+(([Win]::All()) -join ' ; ');exit 1}
+    'no window: '+$seen+' ; '+(([Win]::All()) -join ' ; ');exit 1}
   # a button in the browser's own frame, such as its question about changing a file
   'button'{
     for($i=0;$i -lt 40;$i++){
